@@ -195,6 +195,7 @@ def verify_keyboard():
     for record in json.loads(reference.read_text(encoding="utf-8")):
         world = World(record["stage"], record["seed"])
         frame_hash = hashlib.sha256()
+        camera_hash = hashlib.sha256()
         entered = None
         for mask, count in record["runs"]:
             for _ in range(count):
@@ -204,6 +205,8 @@ def verify_keyboard():
                                               world.read(0x3a50), len(enemies)))
                 grid = bytes(world.cpu.mem_read(DS + 0x726, world.width * world.height))
                 frame_hash.update(grid)
+                if world.height == 29:
+                    camera_hash.update(struct.pack("<H", world.read(0x203e) - 128))
                 for enemy in enemies:
                     frame_hash.update(struct.pack("<3H", *enemy))
                 if entered is None and world.read(PLAYER + 10) == 0xffff:
@@ -212,6 +215,8 @@ def verify_keyboard():
         result = (entered, world.tick, world.read(0x3a50), grid.index(b'u'), frame_hash.hexdigest())
         expected = tuple(record[key] for key in ["entered", "cleared", "score", "door", "frameHash"])
         assert result == expected, (record["stage"], result, expected)
+        if world.height == 29:
+            assert camera_hash.hexdigest() == record["cameraHash"], record["stage"]
         print(f"1-{record['stage']} matched {world.tick} frames")
 
 

@@ -28,10 +28,9 @@ if (solo) {
 }
 
 function setup(assets) {
-  const battleRenderer = createRenderer(canvas, assets);
-  const renderer = solo ? createWorldRenderer(canvas, assets) : battleRenderer;
-  battleRenderer.portrait(byId('portrait1'), 0);
-  if (!solo) battleRenderer.portrait(byId('portrait2'), 1);
+  const renderer = solo ? createWorldRenderer(canvas, assets) : createRenderer(canvas, assets);
+  renderer.portrait(byId('portrait1'), 0);
+  if (!solo) renderer.portrait(byId('portrait2'), 1);
   drawCastle(byId('castle'), assets.title);
   let state, phase, replay, round, previous = 0, elapsed = 0;
   let audio, enabled = true, voice;
@@ -85,6 +84,7 @@ function setup(assets) {
       const boss = state.stage === 8;
       const [status, action] = {
         ready: ['První svět', 'Začít kampaň'],
+        stageIntro: [stage, 'Přeskočit úvod'],
         playing: [boss ? 'Souboj s bossem' : stage, 'Pozastavit'],
         paused: ['Pauza', 'Pokračovat'],
         lifeLost: ['Ztráta života', 'Zkusit etapu znovu'],
@@ -98,7 +98,7 @@ function setup(assets) {
       byId('status').textContent = status;
       play.textContent = action;
       play.hidden = phase === 'playing' && boss;
-      byId('pause-hint').hidden = play.hidden;
+      byId('pause-hint').hidden = play.hidden || phase === 'stageIntro';
       play.disabled = false;
       sound.disabled = false;
       byId('password-form').hidden = phase !== 'ready';
@@ -106,7 +106,8 @@ function setup(assets) {
       checkpoint.hidden = phase !== 'continue' && phase !== 'gameOver';
       if (!checkpoint.hidden) checkpoint.textContent = 'Heslo pro návrat do etapy: ' +
         encodePassword(assets, state.stage, state.checkpoint, state.random(2), state.random(8)).toUpperCase();
-      renderer.render(state);
+      if (phase === 'stageIntro') renderer.stageCard(state.stage);
+      else renderer.render(state);
       return;
     }
     let status, action;
@@ -151,10 +152,11 @@ function setup(assets) {
     activateAudio();
     if (phase === 'playing') {
       if (!solo || state.stage !== 8) setPhase('paused');
-    } else if (solo) {
+    } else if (solo && (phase === 'paused' || phase === 'stageIntro')) setPhase('playing');
+    else if (solo) {
       if (phase === 'worldClear' || phase === 'gameOver') menu();
-      else if (phase !== 'ready' && phase !== 'paused') advanceCampaign(state);
-      setPhase('playing');
+      else if (phase !== 'ready') advanceCampaign(state);
+      setPhase('stageIntro');
     }
     else {
       if (phase === 'matchOver' || (replay && phase === 'roundOver')) menu();
@@ -175,7 +177,7 @@ function setup(assets) {
     }
     activateAudio();
     startSolo(options);
-    setPhase('playing');
+    setPhase('stageIntro');
     focusGame();
   });
   variant.addEventListener('change', () => { if (phase === 'ready') menu(); });
@@ -224,7 +226,11 @@ function setup(assets) {
   window.addEventListener('blur', suspend);
   document.addEventListener('visibilitychange', () => { if (document.hidden) suspend(); });
   function frame(now) {
-    if (phase === 'playing') {
+    if (phase === 'stageIntro') {
+      if (previous) elapsed += Math.min(now - previous, 250);
+      previous = now;
+      if (elapsed >= 18 * interval) setPhase('playing');
+    } else if (phase === 'playing') {
       if (previous) elapsed += Math.min(now - previous, 250);
       previous = now;
       let dirty = false;

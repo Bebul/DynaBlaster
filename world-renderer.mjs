@@ -57,6 +57,21 @@ export function createWorldRenderer(canvas, assets) {
       tile(0xa2 + Number(text[i]), right - 8 * (text.length - 1 - i), 9);
     }
   }
+  function stageCard(stage) {
+    // CS:23A9. The original card occupies a single 256-pixel VGA page.
+    const palette = assets.world.palette;
+    usePalette('stage-card', palette);
+    const rgb = palette.slice(0x61 * 3, 0x61 * 3 + 3).map(v => Math.round((v >> 2) * 255 / 63));
+    ctx.fillStyle = 'rgb(' + rgb.join(',') + ')';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    tile(0xac, 60, 100);
+    tile(0xae, 140, 100);
+    tile(0xad + stage, 156, 100);
+  }
+  function portrait(canvas) {
+    usePalette('initial', assets.world.palette);
+    descriptor(canvas.getContext('2d'), 0x180c, 0, 0, true);
+  }
   function render(state) {
     const clear = colors(state);
     const {width, height, cameraY} = state;
@@ -105,5 +120,5 @@ export function createWorldRenderer(canvas, assets) {
     tile(0xa2 + secs % 10, 128, 9);
     digits(state.lives, 152);
   }
-  return {render};
+  return {render, stageCard, portrait};
 }

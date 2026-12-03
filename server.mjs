@@ -8,7 +8,7 @@ const files = new Set([
   'index.html', 'style.css', 'app.mjs', 'assets.mjs', 'keyboard.mjs', 'renderer.mjs', 'engine.mjs',
   'campaign.mjs', 'campaign-enemies.mjs', 'world-renderer.mjs', 'password.mjs',
   'original-DOS/DYNA.EXE', 'original-DOS/DEMO.DAT',
-  ...['01','02','04','05','06','15','19'].map(id => 'original-DOS/GFX/' + id + '.IMG')
+  ...['01','02','04','05','06','07','15','18','19'].map(id => 'original-DOS/GFX/' + id + '.IMG')
 ]);
 const server = createServer(async (req, res) => {
   const path = req.url.split('?')[0].slice(1) || 'index.html';

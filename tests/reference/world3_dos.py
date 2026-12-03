@@ -159,12 +159,12 @@ def verify_individual():
         verify_stage(game, record, lambda: visible_parts(game))
 
 
-def verify_continuous():
+def verify_continuous(world_factory=World):
     print("Continuous first, second and third worlds")
     route = json.loads(Path(__file__).with_name('world3-continuous.json').read_text())
     assert [(r['world'], r['stage']) for r in route['stages']] == [
         (w, s) for w in range(1, 4) for s in range(1, 9)]
-    game = World(1, route['seed'])
+    game = world_factory(1, route['seed'])
     bosses_by_world = {1: game.worms, 2: lambda: egg_layer_parts(game), 3: lambda: visible_parts(game)}
     for i, record in enumerate(route['stages']):
         if i:

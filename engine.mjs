@@ -9,11 +9,20 @@ const DIRECTIONS = [
   {name: "left", dx: -1, dy: 0, mask: 4, sprite: 6},
 ];
 const WALK_FRAMES = [0, 1, 0, 2];
-const RNG_BYTES = "06f0567603eb28e634999d82beee46a1ea544bc844f30653bc41a43bc82bca317f4c2d66be0b38b345a4a90ada5a3350646e1c091189df886fbaca829542a1283bb6383edc431bcadb21294b9a6d339ba303a1e6c1180d61279ce59e87aa0bbc3b9a77b75f68d3abf48e1dcdfe8b4853a5a1dab956978efce283f3b89de80a5d80a5";
+const RNG_BYTES = [
+  "06f0567603eb28e634999d82beee46a1ea544bc844f30653bc41a43bc82bca31",
+  "7f4c2d66be0b38b345a4a90ada5a3350646e1c091189df886fbaca829542a128",
+  "3bb6383edc431bcadb21294b9a6d339ba303a1e6c1180d61279ce59e87aa0bbc",
+  "3b9a77b75f68d3abf48e1dcdfe8b4853a5a1dab956978efce283f3b89de80a5d",
+  "80a5eaca468e5f1991a88559055b71896b15c71bcf3964bca14ef539d7c19cbc",
+  "08c591b1910abe13b36b61f9b1bfad8ef56b68e52c758d416519ebca353bc3cb",
+  "d4256ce44072f2db5815b1f501dffef344f2bd2f6dfe0b6d2c41d554b6997d",
+  "bbe4347b1c539af9f2812275d7f51d628a5635c65391cadc5ff762b3005c62ccfc399f",
+].join("");
 
 function randomSource(seed) {
   const table = Uint8Array.from(RNG_BYTES.match(/../g), byte => parseInt(byte, 16));
-  let index = seed & 127;
+  let index = seed & 255;
   return limit => {
     const word = table[index] | table[index + 1] << 8;
     const next = table[index + 1] | table[index + 2] << 8;
@@ -66,7 +75,11 @@ function makeState(map, scores, winsToMatch, random, variant) {
 
 export function createBattle({seed = 0, variant = 0, winsToMatch = 3, scores = [0, 0]} = {}) {
   const random = randomSource(seed);
-  return makeState(arena(random, variant), scores, winsToMatch, random, variant);
+  const state = makeState(arena(random, variant), scores, winsToMatch, random, variant);
+  for (const type of [0, 0, 1, 1]) spawnEnemy(state, type);
+  // CS:025C updates the enemies on the initialization frame.
+  updateEnemies(state);
+  return state;
 }
 
 export function createDemo(bytes) {
@@ -85,6 +98,97 @@ function cellOf(x, y) {
 
 function canWalk(tile) {
   return tile === "." || tile === "-" || (tile >= "a" && tile <= "u");
+}
+
+const ENEMY_WALK = [46552, 46408];
+const ENEMY_DEATH = [
+  [46600, 46616, 46488, 46504, 46520, 46536],
+  [46456, 46472, 46488, 46504, 46520, 46536],
+];
+
+function spawnEnemy(state, type) {
+  let col, row;
+  do {
+    row = state.random(HEIGHT);
+    col = state.random(WIDTH);
+  } while (state.map[row * WIDTH + col] !== "." || STARTS.some(([x, y]) =>
+    (x === col && Math.abs(y - row) <= 2) || (y === row && Math.abs(x - col) <= 2)));
+  state.enemies.push({
+    type, x: col * 16 + 8, y: row * 16 + 24, heading: 0, status: "alive",
+    walkClock: 0, phase: 0,
+    sprite: {offset: ENEMY_WALK[type], segment: 0x4110, width: 16, height: 18},
+  });
+}
+
+function enemyCanEnter(state, enemy, heading) {
+  const {dx, dy} = DIRECTIONS[heading];
+  const tile = state.map[cellOf(enemy.x + 8, enemy.y + 8) + dx + WIDTH * dy];
+  if (tile === "*" || tile === "+") return false;
+  return enemy.type === 0 || tile < "A" || tile > "U";
+}
+
+function chooseHeading(state, enemy) {
+  const options = [0, 1, 2, 3].filter(dir => enemyCanEnter(state, enemy, dir));
+  // CS:50CA lists each direction twice. The modulus affects future RNG state
+  // only via the returned direction, but preserves the original choice.
+  return options.length ? options[state.random(options.length * 2) >> 1] : -1;
+}
+
+function moveEnemy(state, enemy) {
+  if (enemy.heading < 0) {
+    if (++enemy.heading === 0) enemy.heading = chooseHeading(state, enemy);
+    return;
+  }
+  if (state.map[cellOf(enemy.x + 8, enemy.y + 8)] === "+") {
+    if (enemy.heading & 1) enemy.heading = (enemy.x & 15) < 8 ? 3 : 1;
+    else enemy.heading = (enemy.y & 15) < 8 ? 0 : 2;
+  }
+  const position = enemy.heading & 1 ? enemy.x - 8 : enemy.y - 24;
+  if ((position & 15) === 0) {
+    if (state.random(100) <= 20) {
+      enemy.heading = chooseHeading(state, enemy);
+    } else if (!enemyCanEnter(state, enemy, enemy.heading)) {
+      state.random(4); // CS:5044 consumes a draw even though CS:4E38 rerolls.
+      enemy.heading = chooseHeading(state, enemy);
+    }
+    if (enemy.heading < 0) {
+      enemy.heading = chooseHeading(state, enemy);
+      return;
+    }
+  }
+  const {dx, dy} = DIRECTIONS[enemy.heading];
+  enemy.x += dx;
+  enemy.y += dy;
+}
+
+function updateEnemies(state) {
+  for (const enemy of state.enemies) {
+    if (enemy.status === "out") continue;
+    if (enemy.status === "dying") {
+      // DOS initializes this timer to 80. The first frame holds for ten
+      // steps and subsequent frames hold for five (CS:4C62).
+      enemy.deathClock += 4;
+      if (enemy.deathClock >= 120) {
+        enemy.deathClock = 100;
+        enemy.phase++;
+      }
+      if (enemy.phase === ENEMY_DEATH[enemy.type].length) enemy.status = "out";
+      else enemy.sprite.offset = ENEMY_DEATH[enemy.type][enemy.phase];
+      continue;
+    }
+    moveEnemy(state, enemy);
+    enemy.walkClock += 4;
+    if (enemy.walkClock >= 20) {
+      enemy.walkClock = 0;
+      enemy.phase = (enemy.phase + 1) & 3;
+    }
+    enemy.sprite.offset = ENEMY_WALK[enemy.type] + 16 * [0, 1, 2, 1][enemy.phase];
+    if (state.danger.has(cellOf(enemy.x + 8, enemy.y + 8))) {
+      enemy.status = "dying";
+      enemy.deathClock = 80;
+      enemy.phase = 0;
+    }
+  }
 }
 
 // CS:483C–49A7. The perpendicular correction is also applied when the
@@ -341,6 +445,7 @@ export function stepBattle(state, masks = []) {
   state.danger.clear();
   updateBombs(state);
   updateBlocks(state);
+  updateEnemies(state);
   for (const player of state.players) updatePlayer(state, player, masks[player.id] ?? 0);
   spreadIllness(state);
   updateDeaths(state);

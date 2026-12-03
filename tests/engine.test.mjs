@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {createHash} from "node:crypto";
 import test from "node:test";
 import {createBattle, createDemo, stepBattle} from "../engine.mjs";
 
@@ -23,6 +24,24 @@ test("DEMO.DAT supplies the original layout and independent masks for four bombe
   assert.deepEqual([...state.demoInputs.subarray(0, 8)], [0, 0, 4, 8, 0, 4, 4, 8]);
   assert.equal(state.demoInputs.length, (1288 + 1) * 4);
   assert.equal(state.players.length, 4);
+});
+
+test("normal two-player Battle matches DOS map generation and enemy AI with seed zero", () => {
+  const state = createBattle({seed: 0});
+  const hash = createHash("sha256").update(state.map.join("")).digest("hex");
+  assert.equal(hash, "151e89b15b9686e721d6cfdf63a093f793f1f3d0a2860ec23bcf0ce68cdd8187");
+  const expected = new Map([
+    [0, [[24,87],[105,168],[152,55],[184,56]]],
+    [16, [[24,71],[121,168],[152,41],[184,56]]],
+    [64, [[24,89],[167,168],[152,55],[184,56]]],
+    [180, [[24,131],[51,168],[152,67],[184,56]]],
+  ]);
+  for (let tick = 0; tick <= 180; tick++) {
+    if (tick) stepBattle(state);
+    if (expected.has(tick)) {
+      assert.deepEqual(state.enemies.map(enemy => [enemy.x, enemy.y]), expected.get(tick), "tick " + tick);
+    }
+  }
 });
 
 test("the DOS demo matches positions, bomb slots and last surviving bomber", () => {

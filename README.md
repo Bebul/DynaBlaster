@@ -49,3 +49,11 @@ Po spuštění lokálního serveru lze zopakovat také kontroly přímo v Chromu
 Battle má také původní demo pro čtyři hráče. Test po každém z **1 288** kroků zaznamená všech 195 polí mapy, pozici a stav čtyř hráčů a stav osmi slotů bomb včetně souřadnic, časovačů a fází. Kontrolní součty po blocích porovnává s nezávislou 16bitovou emulací původních rutin. V posledním kroku vyhrává hráč 3 na (128, 64).
 
 Živý zápas má oproti demu také nepřátele. Samostatný test porovnává mapu a pozice všech čtyř nepřátel se vzorky z DOSu. Další testy kontrolují dekódované pixely, generování arén a interakci bomby s dohořívajícím předmětem. Adresy rutin, význam mapových znaků i formát dema obsahuje [rozbor původní hry](AGENTS.md).
+
+### Čtvrtý svět v původním DOSu
+
+Kontroly používají Python, Unicorn a Node.js a spouštějí instrukce z dodaného `DYNA.EXE`. Emulace sleduje herní stav a přeskakuje vykreslování, zvuk i čekání na hardware.
+
+- `python -B tests/reference/verify_world4_dos.py` přehraje s původním odpočtem všech 37 454 herních kroků z 1–1 do 3–8. Ve stejné instanci přejde do 4–1 se skóre 185 200, dvěma náhradními životy a třemi pokračováními. Kapacita, dosah bomb i rychlost zůstanou stejné. Dočasné schopnosti se vynulují.
+- `python -B tests/reference/verify_world4_dos.py --route tests/reference/world4-continuous.json` pokračuje až do výhry v 4–8. Souvislý záznam má 32 etap, 57 602 kroků a končí se skóre 281 300. [Pokračování klávesnicového záznamu](tests/reference/world4-continuous.json)
+- `python -B tests/reference/world4_boss_dos.py` samostatně dohraje 4–8 klávesnicovými vstupy za 2 413 kroků. Cílené scénáře navíc ověřují kontakt s bossem, zpracování plamenů, podmínky otevření východu a přechod do 5–1. [Samostatný záznam bosse](tests/reference/world4-boss-keyboard.json)

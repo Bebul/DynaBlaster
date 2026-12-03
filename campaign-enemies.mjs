@@ -152,7 +152,14 @@ export function initCampaignEnemies(state, groups) {
   }
   state.bossSprites = [];
   state.boss = null;
-  if (state.stage === 8) state.boss = state.world === 2 ? createEggLayer(state) : createWorm();
+  if (state.stage === 8) {
+    if (state.world === 2) state.boss = createEggLayer(state);
+    else if (state.world === 3) {
+      // CS:5B32 starts independent chains at columns 7 and 1 of row 7.
+      const worms = [createWorm(120), createWorm(24)];
+      state.boss = {status: 'alive', exitCell: null, worms, segments: worms.flatMap(w => w.segments)};
+    } else state.boss = createWorm(120);
+  }
   updateCampaignEnemies(state); // The level preparation itself calls CS:4B73.
 }
 
@@ -175,6 +182,7 @@ export function updateCampaignEnemies(state) {
   }
   if (state.boss) {
     if (state.world === 2) updateWorldTwoBoss(state);
+    else if (state.world === 3) updateWorldThreeBoss(state);
     else updateWorldOneBoss(state);
   }
 }
@@ -184,15 +192,15 @@ export function campaignEnemyContact(state, player) {
   return state.enemies.some(mob => mob.status === 'alive' && enemyCell(state, mob) === cell);
 }
 
-// CS:5B08, 5D59. Initially all six pieces occupy (7,7). Each turn
+// CS:5B08, 5D59. Initially all six pieces occupy one tile. Each turn
 // propagates the previous segment's heading once the head crosses a tile.
-function createWorm() {
+function createWorm(x) {
   const starts = [0x6b7a, 0x6bbe, 0x6bbe, 0x6bbe, 0x6bbe, 0x6c02];
   const clocks = [0, 0, 16, 4, 8, 16];
   return {
     status: 'alive', exitCell: null,
     segments: starts.map((start, i) => ({
-      x: 120, y: 136, hp: 50, status: 'alive', start, pointer: start,
+      x, y: 136, hp: 50, status: 'alive', start, pointer: start,
       clock: clocks[i], heading: -1, flags: 0x8282, cooldown: 0,
     })),
   };
@@ -267,15 +275,30 @@ function drawWorm(state, boss, hit) {
 }
 
 export function updateWorldOneBoss(state) {
-  const boss = state.boss;
-  let hit = false;
-  if (boss.status === 'alive') {
-    moveWorm(state, boss.segments);
-    moveWorm(state, boss.segments);
-    hit = hitWorm(state, boss);
+  updateWorms(state, [state.boss]);
+  checkBossExitAndContact(state, state.boss);
+}
+
+function updateWorms(state, worms) {
+  // CS:5F39 moves both heads before testing either chain for flames. Each
+  // chain has its own damage flash, hit points, score and death animation.
+  for (const worm of worms) {
+    if (worm.status !== 'alive') continue;
+    moveWorm(state, worm.segments);
+    moveWorm(state, worm.segments);
   }
   state.bossSprites = [];
-  drawWorm(state, boss, hit);
+  for (const worm of worms) {
+    const hit = worm.status === 'alive' && hitWorm(state, worm);
+    drawWorm(state, worm, hit);
+  }
+}
+
+export function updateWorldThreeBoss(state) {
+  const boss = state.boss;
+  updateWorms(state, boss.worms);
+  if (boss.worms.every(w => w.status === 'out')) boss.status = 'out';
+  else if (boss.worms.every(w => w.status !== 'alive')) boss.status = 'dying';
   checkBossExitAndContact(state, boss);
 }
 
@@ -288,7 +311,7 @@ function checkBossExitAndContact(state, boss) {
   // CS:680F runs before the player's movement, unlike contact with ordinary mobs.
   const player = state.players[0];
   if (player.status === 'alive' && boss.status === 'alive' &&
-      boss.segments.some(part => enemyCell(state, part) === cellAt(state, player.x, player.y))) {
+      boss.segments.some(part => part.status === 'alive' && enemyCell(state, part) === cellAt(state, player.x, player.y))) {
     player.status = 'dying';
     player.deathAge = 0;
     state.events.push('death');

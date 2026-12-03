@@ -35,13 +35,24 @@ const secondWorld = [
   'daaa724b492c88c4b8ac9d59b03a973e522ce68839bf8971d75f9ed28e52077b',
 ];
 
+const thirdWorld = [
+  'c3830bb95a55428589150ae3f1886ec9057673777eb232de5a1c78efc0e3cb7f',
+  '52dd011f4384316457f00231c662c611cad8356942135986d03d60b9e3ea78be',
+  '856a41f540718b7105a2a33e3574efd93f9c1160689a0161f0dd3f7fe7c578aa',
+  '07a1c6d0bed1854c5f136fce2b7af3437bc1ee49bff1f3f70f804162e237e4f1',
+  '7a265b52fe5f8223dbf33f0d027f75d4ba9c16ffc2d727984167e3d674513bf8',
+  '4c64a1a7ea077cc93fe3b47f75a2dda34e4e49be6f56ed4d002ec06f21edeaad',
+  'cd0789bf293d79362feb0222a013ab2287e7e35b5d68b5a2238fced2ee63aeba',
+  'fa3908636d1bf0cb4608b20b95d4bfba485af57664703f57ba03bda675b83acd',
+];
+
 function hashWords(hash, words) {
   const bytes = Buffer.alloc(2 * words.length);
   words.forEach((v, i) => bytes.writeUInt16LE(v & 0xffff, i * 2));
   hash.update(bytes);
 }
 
-const stages = [original, secondWorld].flatMap((hashes, index) =>
+const stages = [original, secondWorld, thirdWorld].flatMap((hashes, index) =>
   hashes.map((expected, i) => ({world: index + 1, stage: i + 1, expected})));
 
 for (const {world, stage, expected} of stages) {
@@ -55,7 +66,8 @@ for (const {world, stage, expected} of stages) {
         hashWords(hash, [x, y, heading, pointer, sprite?.offset ?? 0xffff, sprite?.segment ?? 0xffff]);
       }
       if (state.boss) state.boss.segments.forEach(({x, y, heading, pointer}, j) => {
-        const sprite = state.bossSprites.at(-j - 1);
+        // Each worm is drawn from its tail to its head, the first worm before the second.
+        const sprite = world === 3 ? state.bossSprites[j < 6 ? 5 - j : 17 - j] : state.bossSprites.at(-j - 1);
         const words = [x, y, heading];
         if (world === 2) words.push(pointer);
         hashWords(hash, [...words, sprite.offset, sprite.segment]);

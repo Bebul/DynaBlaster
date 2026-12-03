@@ -109,6 +109,7 @@ function createStageRenderer(canvas, assets, world, atlas) {
     if (p.status !== 'out' && p.status !== 'exiting') {
       const flash = p.status === 'alive' && (p.abilities & 8) && !(state.tick & 2);
       descriptor(ctx, 0x180c + p.frame * 16, p.x - 11, p.y - 13, flash ? 0xfe : true);
+      if (state.waterSprite) sprite(state.waterSprite, state.waterSprite.x, state.waterSprite.y);
     }
     for (const art of state.exitSprites) sprite(art, art.x, art.y);
     ctx.restore();

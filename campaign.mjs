@@ -67,7 +67,21 @@ function startStage(state, stage, equipment, world = state.world) {
   });
   Object.assign(state.players[0], equipment, {remainderX, remainderY});
   initCampaignEnemies(state, layout.groups);
+  state.waterSprite = waterAtFeet(state, 0);
   return state;
+}
+
+// CS:3DE2 draws the water after the hero and before the ordinary contact
+// checks. DS:3A5D records the movement key even when the way ahead is blocked.
+function waterAtFeet(state, mask) {
+  const p = state.players[0];
+  if (state.world !== 3 || p.status !== 'alive' || ((p.abilities & 8) && !(state.tick & 2))) return null;
+  const {word} = state.assets;
+  const frame = (mask & 15 ? 0x41b9 : 0x41a9) + (state.tick & 12);
+  return {
+    x: p.x - 8, y: p.y + 1, offset: word(frame), segment: word(frame + 2),
+    width: 4 * word(0x41ed), height: word(0x41ef),
+  };
 }
 
 export function createCampaign(assets, {seed = 0, world = 1, stage = 1, equipment = {}} = {}) {
@@ -180,6 +194,7 @@ export function stepCampaign(state, mask = 0) {
     if (p.status === 'alive') pickup(state, p);
   }
   if (p.status === 'exiting') animateExit(state, p);
+  state.waterSprite = waterAtFeet(state, mask);
   if (state.world === 1 && state.stage === 1) {
     if (p.status !== 'alive' || (mask & 15)) state.idleTicks = 0xca8;
     else if (--state.idleTicks < 0) {

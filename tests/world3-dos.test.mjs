@@ -40,6 +40,19 @@ for (const [i, record] of refs.stages.entries()) {
   });
 }
 
+test('third-world water follows the DOS blitter during rest, movement, a blocked turn, immunity and death', () => {
+  const game = createCampaign(assets, {world: 3, stage: 1});
+  const p = game.players[0];
+  for (const [tick, mask, x, y, expected] of refs.water) {
+    if (tick === 49) p.abilities = 8;
+    if (tick === 57) Object.assign(p, {abilities: 0, status: 'dying', deathAge: 0});
+    stepCampaign(game, mask);
+    assert.deepEqual([p.x, p.y], [x, y]);
+    const s = game.waterSprite;
+    assert.deepEqual(s && [s.x, s.y, s.offset, s.segment, s.width, s.height], expected, 'water tick ' + tick);
+  }
+});
+
 test('winning 2–8 enters 3–1 with the DOS equipment, lives, score and continuing RNG', () => {
   const first = JSON.parse(read('./reference/world1-continuous.json'));
   const second = JSON.parse(read('./reference/world2-continuous.json'));

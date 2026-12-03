@@ -1,11 +1,15 @@
-"""Rebuild world2-dos.json with local Python 3, Unicorn 2 and Node."""
+"""Rebuild world2-dos.json with local Python 3, Unicorn 2 and Node.
+
+Use --verify-keyboard to reproduce the winning keyboard recordings.
+"""
+import argparse
 import json
 from pathlib import Path
 
 from unicorn import UC_HOOK_INSN
 from unicorn.x86_const import (UC_X86_INS_IN, UC_X86_INS_OUT, UC_X86_REG_AX)
 
-from world1_dos import DS, IMAGE, PLAYER, ROOT, World
+from world1_dos import DS, IMAGE, PLAYER, ROOT, World, verify_stage
 
 BOSS = 0x73fa
 
@@ -66,9 +70,13 @@ def transition():
         "score": game.read(0x3a50)}
 
 
-def boss_state(game, tick):
+def boss_parts(game):
     x = game.read(BOSS)
-    part = None if x == 0xffff else [x, game.read(BOSS + 2), game.read(BOSS + 0x14)]
+    return [] if x == 0xffff else [[x, game.read(BOSS + 2), game.read(BOSS + 0x14)]]
+
+
+def boss_state(game, tick):
+    part = next(iter(boss_parts(game)), None)
     floor = bytes(game.cpu.mem_read(DS + 0x726, game.width * game.height))
     return {"tick": tick, "part": part, "enemies": game.enemies(), "score": game.read(0x3a50),
             "door": floor.find(b'u')}
@@ -124,6 +132,21 @@ def collect():
             "laying": laying, "bossHits": boss_hits()}
 
 
+def verify_keyboard():
+    reference = Path(__file__).with_name('world2-keyboard.json')
+    records = json.loads(reference.read_text())
+    assert [r['stage'] for r in records] == list(range(1, 9))
+    for record in records:
+        assert record['world'] == 2
+        game = World(record['stage'], record['seed'], world=2)
+        verify_stage(game, record, lambda: boss_parts(game))
+
+
 if __name__ == '__main__':
-    result = collect()
-    Path(__file__).with_name("world2-dos.json").write_text(json.dumps(result, separators=(',', ':')) + '\n')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--verify-keyboard', action='store_true')
+    if parser.parse_args().verify_keyboard:
+        verify_keyboard()
+    else:
+        result = collect()
+        Path(__file__).with_name("world2-dos.json").write_text(json.dumps(result, separators=(',', ':')) + '\n')

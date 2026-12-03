@@ -201,7 +201,7 @@ def collect():
     return {"stages": stages, "death": history, "doorCompleteTick": door.tick, "bossHits": trace}
 
 
-def verify_stage(world, record):
+def verify_stage(world, record, boss_parts=None):
     assert world.read(0x4f8a) == record["stage"]
     if "startEquipment" in record:
         actual = [world.read(p) for p in (PLAYER + 0xc, PLAYER + 0x12, 0x3a54, PLAYER + 0x16)]
@@ -223,9 +223,9 @@ def verify_stage(world, record):
             if "cameraHash" in record:
                 camera_hash.update(struct.pack("<H", world.read(0x203e) - 128))
             if "bossHash" in record:
-                worms = world.worms()
-                boss_hash.update(struct.pack("<H", len(worms)))
-                for part in worms:
+                parts = (boss_parts or world.worms)()
+                boss_hash.update(struct.pack("<H", len(parts)))
+                for part in parts:
                     boss_hash.update(struct.pack("<3H", *part))
             if entered is None and world.read(PLAYER + 10) == 0xffff:
                 entered = world.tick
@@ -236,7 +236,7 @@ def verify_stage(world, record):
     for key, digest in [("cameraHash", camera_hash), ("bossHash", boss_hash)]:
         if key in record:
             assert digest.hexdigest() == record[key], (record["stage"], key)
-    print(f"1-{record['stage']} matched {world.tick} frames")
+    print(f"{world.read(0x4f88)}-{record['stage']} matched {world.tick} frames")
 
 
 def verify_keyboard():

@@ -20,7 +20,7 @@ const RNG_BYTES = [
   "bbe4347b1c539af9f2812275d7f51d628a5635c65391cadc5ff762b3005c62ccfc399f",
 ].join("");
 
-function randomSource(seed) {
+export function randomSource(seed) {
   const table = Uint8Array.from(RNG_BYTES.match(/../g), byte => parseInt(byte, 16));
   let index = seed & 255;
   return limit => {

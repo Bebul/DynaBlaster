@@ -3,6 +3,10 @@
 Run from the repo root: python tests/reference/world4_boss_dos.py
 """
 
+import json
+from pathlib import Path
+
+from verify_world4_dos import TimedWorld
 from world1_dos import BOSS, DS, PLAYER, World
 
 BOSS_SLOTS = range(BOSS, BOSS + 12 * 0x26, 0x26)
@@ -139,7 +143,32 @@ def verify_hits_and_exit():
     print('4-8: boss damage, contact, exit locks and transition to 5-1 verified in DOS')
 
 
+def verify_keyboard():
+    fixture = Path(__file__).with_name('world4-boss-keyboard.json')
+    record = json.loads(fixture.read_text(encoding='utf-8'))
+    game = TimedWorld(8, seed=record['seed'], world=4)
+    milestones = []
+    previous = None
+    for mask, count in record['runs']:
+        for _ in range(count):
+            game.step(mask)
+            # Fixture rows track the tick, the two living counts, the door
+            # index, whether entry has begun, the stage result and the score.
+            state = (len(game.enemies()), sum(hp != EMPTY for _, _, _, hp in objects(game)),
+                     door_index(game), game.read(PLAYER + 10) == EMPTY, game.read(0x4F7C))
+            if state != previous:
+                milestones.append([game.tick, *state, game.read(0x3A50)])
+                previous = state
+    assert milestones == record['milestones'], milestones
+    assert game.read(0x4F7C) == 2 and game.tick == milestones[-1][0]
+    minutes, seconds = game.read(0x37CE), game.read(0x37D0)
+    assert (minutes, seconds) == (1, 51)
+    print(f'4-8: keyboard-only DOS replay completed in {game.tick} steps '
+          f'with {minutes}:{seconds:02d} left')
+
+
 if __name__ == '__main__':
     verify_input()
     verify_live_contact()
     verify_hits_and_exit()
+    verify_keyboard()

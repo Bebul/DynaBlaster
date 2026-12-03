@@ -2,9 +2,9 @@
 // letters encode low nibble first, with a different alphabet for each pair.
 const fields = [4, 4, 4, 4, 1, 5];
 
-export function encodePassword(assets, stage, equipment, shift = 0, flips = 0) {
+export function encodePassword(assets, stage, equipment, shift = 0, flips = 0, world = 1) {
   const bytes = [0, 0, 0, 0];
-  const values = [1, stage, equipment.capacity, equipment.range, Number(equipment.speed === 0x3c0)];
+  const values = [world, stage, equipment.capacity, equipment.range, Number(equipment.speed === 0x3c0)];
   let position = 0, ones = 0;
   for (const [field, length] of fields.entries()) {
     const value = values[field] ?? ones;
@@ -50,6 +50,6 @@ export function decodePassword(assets, input) {
   const world = read(4), stage = read(4), capacity = read(4), range = read(4);
   const speed = read(1) ? 0x3c0 : 0x300;
   // The DOS reader at CS:0F07 checks only the first of the five count bits.
-  if (read(1) || world !== 1 || stage < 1 || stage > 8) return null;
-  return {stage, equipment: {capacity, range, speed}};
+  if (read(1) || world < 1 || world > 2 || stage < 1 || stage > 8) return null;
+  return {world, stage, equipment: {capacity, range, speed}};
 }

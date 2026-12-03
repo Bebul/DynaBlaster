@@ -1,12 +1,16 @@
-"""Rebuild world3-dos.json from the original x86 with Python 3, Unicorn 2 and Node."""
+"""Rebuild world3-dos.json from the original x86 with Python 3, Unicorn 2 and Node.
+
+Use --verify-keyboard for individual stage wins and the continuous 24-stage run.
+"""
+import argparse
 import json
 from pathlib import Path
 
 from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import (UC_X86_REG_CX, UC_X86_REG_DX, UC_X86_REG_SI)
 
-from world1_dos import BOSS, DS, PLAYER, World
-from world2_dos import stage_record
+from world1_dos import BOSS, DS, PLAYER, World, verify_stage
+from world2_dos import boss_parts as egg_layer_parts, stage_record
 
 
 def slots(game, group):
@@ -21,10 +25,11 @@ def visible_parts(game):
 def drawing(game):
     # Capture original sprite calls before either a regular or a solid-colour
     # masked blit. DX/CX locate the sprite and DS:SI points to its descriptor.
+    descriptors = {p + 0x16 for group in range(2) for p in slots(game, group)}
     calls = []
     def capture(cpu, address, size, data):
         source = cpu.reg_read(UC_X86_REG_SI)
-        if source not in {p + 0x16 for group in range(2) for p in slots(game, group)}:
+        if source not in descriptors:
             return
         calls.append([cpu.reg_read(UC_X86_REG_DX), cpu.reg_read(UC_X86_REG_CX),
                       game.read(source), game.read(source+2), 4*game.read(source+4),
@@ -41,7 +46,7 @@ def bosses():
     game = World(8, world=3)
     draws = drawing(game)
     records = []
-    for tick in range(1, 202):
+    for tick in range(1, 201):
         game.write(0x1c, tick)
         # Keep the player stationary except when explicitly testing contact
         # with the first living, first dying, and second living body.
@@ -102,6 +107,35 @@ def transition():
         "score": game.read(0x3a50), "lives": game.read(0x4f8c)}
 
 
+def water():
+    # CS:3E20 sends DS:41E9 to the ordinary masked sprite blitter.
+    # Record the rendered origin separately from the player's collision centre.
+    game = World(1, world=3)
+    calls = []
+    def capture(cpu, address, size, data):
+        desc = cpu.reg_read(UC_X86_REG_SI)
+        if desc == 0x41e9:
+            calls.append([cpu.reg_read(UC_X86_REG_DX), cpu.reg_read(UC_X86_REG_CX),
+                          game.read(desc), game.read(desc+2), 4*game.read(desc+4), game.read(desc+6)])
+    game.cpu.hook_add(UC_HOOK_CODE, capture, begin=0x8b2, end=0x8b2)
+    game.cpu.ctl_flush_tb()
+    trace = []
+    for tick in range(1,62):
+        # All four frames of each table. Up at spawn is blocked by the border.
+        mask = 1 if 17 <= tick <= 32 else 8 if 33 <= tick <= 48 else 0
+        if tick == 49:
+            game.write(PLAYER+0x16, 8)
+        if tick == 57:
+            game.write(PLAYER+0x16, 0)
+            game.write(PLAYER+8, 0xffff)
+            game.write(PLAYER+10, 0)
+        calls.clear()
+        game.step(mask)
+        assert len(calls) <= 1
+        trace.append([tick, mask, game.read(PLAYER), game.read(PLAYER+2), calls[0] if calls else None])
+    return trace
+
+
 def collect():
     stages = []
     for stage in range(1,9):
@@ -113,9 +147,39 @@ def collect():
             if tick in (1,9,16,54,64):
                 record['steps'].append(game.snapshot())
         stages.append(record)
-    return {"stages": stages, "transition": transition(), "boss": bosses()}
+    return {"stages": stages, "transition": transition(), "boss": bosses(), "water": water()}
+
+
+def verify_individual():
+    records = json.loads(Path(__file__).with_name('world3-keyboard.json').read_text())
+    assert [r['stage'] for r in records] == list(range(1,9))
+    for record in records:
+        assert record['world'] == 3
+        game = World(record['stage'], record['seed'], world=3)
+        verify_stage(game, record, lambda: visible_parts(game))
+
+
+def verify_continuous():
+    print("Continuous first, second and third worlds")
+    route = json.loads(Path(__file__).with_name('world3-continuous.json').read_text())
+    assert [(r['world'], r['stage']) for r in route['stages']] == [
+        (w, s) for w in range(1, 4) for s in range(1, 9)]
+    game = World(1, route['seed'])
+    bosses_by_world = {1: game.worms, 2: lambda: egg_layer_parts(game), 3: lambda: visible_parts(game)}
+    for i, record in enumerate(route['stages']):
+        if i:
+            game.advance()
+        assert game.read(0x4f88) == record['world']
+        verify_stage(game, record, bosses_by_world[record['world']])
+    assert game.read(0x4f8c) == route['finalLives']
 
 
 if __name__ == '__main__':
-    result = collect()
-    Path(__file__).with_name('world3-dos.json').write_text(json.dumps(result, separators=(',', ':')) + '\n')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--verify-keyboard', action='store_true')
+    if parser.parse_args().verify_keyboard:
+        verify_individual()
+        verify_continuous()
+    else:
+        result = collect()
+        Path(__file__).with_name('world3-dos.json').write_text(json.dumps(result, separators=(',', ':')) + '\n')

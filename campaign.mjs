@@ -1,4 +1,7 @@
-import { randomSource } from './engine.mjs';
+import { cellOf, makeState, placeBomb, randomSource, updateBlocks, updateBombs, updateDeaths, walk } from './engine.mjs';
+import {
+  campaignEnemyContact, initCampaignEnemies, randomCampaignFloor, spawnCampaignEnemy, updateCampaignEnemies,
+} from './campaign-enemies.mjs';
 
 // CS:5462 copies the whole 440-byte template before CS:32BD draws positions.
 // The random moduli include the right/bottom endpoints, even on shorter maps.
@@ -35,4 +38,175 @@ export function campaignLayout(assets, stage, random) {
     map: initialMap.map(symbol => borders.has(symbol) ? '*' : symbol),
     bricksRemaining: word(0x34b6 + shape * 2) - openings,
   };
+}
+
+function blockRules({word}) {
+  const blockFrames = {}, revealed = {};
+  for (const symbol of 'EFGHIJKLMU') {
+    const record = 0x3a80 + 4 * (symbol.charCodeAt(0) - 65);
+    const frames = [];
+    for (let p = word(record + 2); word(p) !== 0xffff; p += 2) frames.push(word(p));
+    blockFrames[symbol] = frames;
+    revealed[symbol] = String.fromCharCode(word(record));
+  }
+  return {blockFrames, revealed};
+}
+
+function startStage(state, stage, equipment) {
+  const layout = campaignLayout(state.assets, stage, state.random);
+  const common = makeState(layout.map, [0], 1, state.random, 0);
+  Object.assign(state, common, layout, {
+    mode: 'campaign', secondsRemaining: 240, clockTicks: 0, cameraY: 0,
+    exitSprites: [], boss: null, hasKilledEnemy: stage === 8, idleTicks: 0xca8,
+    checkpoint: {...equipment}, timeout: false, exitReady: false,
+  });
+  Object.assign(state.players[0], equipment, {remainderX: 0, remainderY: 0});
+  initCampaignEnemies(state, layout.groups);
+  return state;
+}
+
+export function createCampaign(assets, {seed = 0, stage = 1, equipment = {}} = {}) {
+  const state = {
+    assets, random: randomSource(seed), ...blockRules(assets),
+    lives: 2, continues: 3, highScore: 0, score: 0,
+  };
+  // CS:42D8 and 4374. The last two bricks can reveal extra score items.
+  state.onHitBrick = (cell, symbol) => {
+    if (symbol === 'U' && state.bricksRemaining === 1) state.map[randomCampaignFloor(state)] = 's';
+    if (state.bricksRemaining === 2 && !state.hasKilledEnemy) state.map[randomCampaignFloor(state)] = 'o';
+    state.bricksRemaining--;
+    if (cell === state.hiddenBonusCell) state.hiddenBonusCell = null;
+  };
+  state.onHitExit = cell => {
+    if (state.players[0].status === 'exiting') return;
+    const type = [9, 5, 3, 4][state.random(4)];
+    for (let i = 0; i < 4; i++) spawnCampaignEnemy(state, type, cell);
+  };
+  const {capacity = 1, range = 1, speed = 0x240} = equipment;
+  return startStage(state, stage, {capacity, range, speed, abilities: 0});
+}
+
+function pickup(state, p) {
+  const cell = cellOf(p.x, p.y);
+  const symbol = state.map[cell];
+  state.exitReady = symbol === 'u' && state.enemies.every(enemy => enemy.status !== 'alive');
+  switch (symbol) {
+    case 'f': p.range++; break;
+    case 'g': p.capacity++; break;
+    case 'h': p.abilities |= 4; break;
+    case 'i': p.speed = Math.min(0x3c0, p.speed + 0xc0); break;
+    case 'j': p.abilities |= 2; break;
+    case 'k': p.abilities |= 1; break;
+    case 'l': p.abilities |= 8; break;
+    case 'm': state.lives++; break;
+    case 'o': case 'p': state.score += 100; break;
+    case 's': state.score += 300; break;
+    default: return;
+  }
+  state.map[cell] = '.';
+  state.events.push('pickup');
+}
+
+// CS:4107 changes from collision-centre to sprite-origin coordinates on entry.
+function enterExit(state, p) {
+  if (!state.exitReady || (p.x & 15) !== 0 || (p.y & 15) !== 0) return false;
+  p.status = 'exiting';
+  p.x -= 11;
+  p.y -= 13;
+  state.exitPointer = 0x40f7;
+  state.doorPointer = 0x40ed;
+  state.events.push('exit');
+  return true;
+}
+
+function animateExit(state, p) {
+  const {word} = state.assets;
+  const pointer = state.exitPointer;
+  if (!(state.tick & 1)) state.exitPointer += 4;
+  const offset = word(pointer);
+  if (offset === 0xffff) {
+    p.status = 'out';
+    state.status = state.stage === 8 ? 'worldClear' : 'stageClear';
+    state.exitSprites = [];
+    return;
+  }
+  const crop = word(pointer + 2);
+  if (word(state.doorPointer) === 0xffff) state.doorPointer = 0x40ed;
+  state.exitSprites = [
+    {offset, segment: 0x4110, width: 20, height: 22 - crop, x: p.x, y: p.y + crop},
+    {offset: word(state.doorPointer), segment: 0x4110, width: 32, height: 16, x: p.x - 4, y: p.y + crop - 8},
+  ];
+  state.doorPointer += 2;
+}
+
+function updateCampaignClock(state, player) {
+  if (state.timeout || player.status === 'exiting') return;
+  state.clockTicks++;
+  if (state.clockTicks % 18 === 0 && state.secondsRemaining > 0) state.secondsRemaining--;
+  if (state.secondsRemaining === 0 && state.clockTicks % 18 === 17) {
+    state.timeout = true;
+    if (state.stage === 8) {
+      if (player.status === 'alive') {
+        player.status = 'dying';
+        player.deathAge = 0;
+        state.events.push('death');
+      }
+    } else {
+      state.enemies.length = 0;
+      for (let i = 0; i < 8; i++) spawnCampaignEnemy(state, 8);
+    }
+  }
+}
+
+export function stepCampaign(state, mask = 0) {
+  if (state.status !== 'playing') return state;
+  state.tick++;
+  state.events.length = 0;
+  state.tiles.length = 0;
+  state.danger.clear();
+  const p = state.players[0];
+  updateBombs(state, (p.abilities & 4) && (mask & 32));
+  updateBlocks(state);
+  if (p.status === 'alive') pickup(state, p);
+  updateCampaignEnemies(state);
+  if (p.status === 'alive') {
+    if (mask & 16) placeBomb(state, p);
+    walk(state, p, mask, () => enterExit(state, p));
+    if (p.status === 'alive') pickup(state, p);
+  }
+  if (p.status === 'exiting') animateExit(state, p);
+  if (state.stage === 1) {
+    if (p.status !== 'alive' || (mask & 15)) state.idleTicks = 0xca8;
+    else if (--state.idleTicks < 0) {
+      state.map[randomCampaignFloor(state)] = 'p';
+      state.idleTicks = 0x7fff;
+    }
+  }
+  if (state.shape === 2 && p.status === 'alive') state.cameraY = Math.max(0, Math.min(256, p.y - 128));
+  state.score = Math.min(64000, state.score);
+  state.highScore = Math.max(state.highScore, state.score);
+  if (state.status !== 'playing') return state;
+  updateDeaths(state, campaignEnemyContact);
+  if (p.status === 'out' && ++state.endTicks >= 18) {
+    Object.assign(p, state.checkpoint, {abilities: 0});
+    if (state.lives > 0) {
+      state.lives--;
+      state.status = 'lifeLost';
+    } else state.status = state.continues > 0 ? 'continue' : 'gameOver';
+  }
+  updateCampaignClock(state, p);
+  return state;
+}
+
+export function advanceCampaign(state) {
+  if (state.status === 'stageClear') {
+    const {capacity, range, speed, abilities} = state.players[0];
+    return startStage(state, state.stage + 1, {capacity, range, speed, abilities: abilities & ~8});
+  }
+  if (state.status === 'continue') {
+    state.continues--;
+    state.score = 0;
+    state.lives = 2;
+  } else if (state.status !== 'lifeLost') return state;
+  return startStage(state, state.stage, {...state.checkpoint, abilities: 0});
 }

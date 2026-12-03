@@ -63,7 +63,7 @@ function makePlayer(id, wins) {
   };
 }
 
-function makeState(map, scores, winsToMatch, random, variant) {
+export function makeState(map, scores, winsToMatch, random, variant) {
   return {
     map, scores: [...scores], winsToMatch, random, variant,
     players: scores.map((wins, id) => makePlayer(id, wins)),
@@ -92,12 +92,13 @@ export function createDemo(bytes) {
   return state;
 }
 
-function cellOf(x, y) {
+export function cellOf(x, y) {
   return ((y - 24) >> 4) * WIDTH + ((x - 8) >> 4);
 }
 
-function canWalk(tile) {
-  return tile === "." || tile === "-" || (tile >= "a" && tile <= "u");
+function canWalk(tile, abilities) {
+  return tile === "." || tile === "-" || (tile >= "a" && tile <= "u") ||
+    (tile === "+" && (abilities & 2)) || (tile >= "A" && tile <= "V" && (abilities & 1));
 }
 
 const ENEMY_WALK = [46552, 46408];
@@ -201,22 +202,33 @@ function movePixel(map, player, direction) {
   const across = dx ? offsetY : offsetX;
   const side = Math.sign(across);
   const next = cellOf(player.x, player.y) + dx + WIDTH * dy;
-  if (along !== 0 || canWalk(map[next])) {
+  if (along !== 0 || canWalk(map[next], player.abilities)) {
     player.x += dx || -side;
     player.y += dy || -side;
-  } else if (side && canWalk(map[next + side * (dx ? WIDTH : 1)])) {
+  } else if (side && canWalk(map[next + side * (dx ? WIDTH : 1)], player.abilities)) {
     player.x += dx ? 0 : side;
     player.y += dy ? 0 : side;
   }
 }
 
-function walk(state, player, mask) {
+export function walk(state, player, mask, onPixel) {
   const direction = [0, 2, 3, 1].map(i => DIRECTIONS[i]).find(dir => dir.mask & mask);
   if (direction) {
-    const speed = player.illness === 0 ? 1 : player.illness === 1 ? 12 : 3;
-    for (let i = 0; i < speed; i++) movePixel(state.map, player, direction);
+    let speed = player.illness === 0 ? 1 : player.illness === 1 ? 12 : 3;
+    if (player.speed !== undefined) {
+      const axis = direction.dx ? 'remainderX' : 'remainderY';
+      const fixed = player.speed + player[axis];
+      speed = fixed >> 8;
+      player[axis] = fixed & 255;
+    }
+    let moved = 0;
+    for (let i = 0; i < speed; i++) {
+      movePixel(state.map, player, direction);
+      moved++;
+      if (onPixel?.()) break;
+    }
     // Both the single-pixel routine and its caller advance this clock.
-    for (let i = 0; i <= speed; i++) {
+    for (let i = 0; i <= moved; i++) {
       if (++player.walkClock === 10) {
         player.walkClock = 0;
         player.walkPhase = (player.walkPhase + 1) & 3;
@@ -245,7 +257,7 @@ function overlay(state, cell, tileId) {
   state.tiles.push({col: cell % WIDTH, row: Math.floor(cell / WIDTH), tileId});
 }
 
-function placeBomb(state, player) {
+export function placeBomb(state, player) {
   const cell = cellOf(player.x, player.y);
   if (state.map[cell] !== "." || player.placed >= player.capacity) return;
   const slot = state.bombs.indexOf(null);
@@ -254,7 +266,8 @@ function placeBomb(state, player) {
   player.placed++;
   state.bombs[slot] = {
     col: cell % WIDTH, row: Math.floor(cell / WIDTH), cell, owner: player.id,
-    phase: 0, clock: 0, timer: 210, arms: [],
+    phase: 0, clock: 0, timer: player.abilities & 4 ? 0x7fff : 210, arms: [],
+    order: state.tick,
   };
   state.events.push("place");
 }
@@ -267,10 +280,15 @@ function traceArm(state, origin, delta, range) {
     if (symbol === "+") {
       const neighbour = state.bombs.find(bomb => bomb && bomb.cell === cell);
       if (neighbour) neighbour.timer = 4;
-    } else if (Object.hasOwn(REVEALED, symbol) && state.blocks.length < 8) {
-      state.blocks.push({cell, symbol, age: 0});
-      state.map[cell] = "V";
-    } else if (["a", "b", "c"].includes(symbol) && state.burningItems.length < 3) {
+    } else if (Object.hasOwn(state.blockFrames ?? BLOCK_FRAMES, symbol)) {
+      state.onHitBrick?.(cell, symbol);
+      if (state.blocks.length < 8) {
+        state.blocks.push({cell, symbol, age: 0});
+        state.map[cell] = "V";
+      }
+    } else if (symbol === "u") {
+      state.onHitExit?.(cell);
+    } else if (symbol >= 'a' && symbol <= 't' && state.burningItems.length < 3) {
       state.burningItems.push({cell, age: 0});
     }
     return distance - 1;
@@ -313,10 +331,12 @@ function fireFrame(state, bomb) {
   }
 }
 
-function updateBombs(state) {
+export function updateBombs(state, remote = false) {
+  let oldest;
   for (let slot = 0; slot < state.bombs.length; slot++) {
     const bomb = state.bombs[slot];
     if (!bomb) continue;
+    if (remote && bomb.order < (oldest?.order ?? 0x7fff)) oldest = bomb;
     bomb.timer -= 4;
     if (bomb.timer < 0) {
       ignite(state, bomb);
@@ -326,7 +346,7 @@ function updateBombs(state) {
         bomb.clock = 0;
         bomb.phase = (bomb.phase + 1) & 3;
       }
-      overlay(state, bomb.cell, 9 + WALK_FRAMES[bomb.phase]);
+      overlay(state, bomb.cell, (state.mode === 'campaign' ? 0x8d : 9) + WALK_FRAMES[bomb.phase]);
     } else if (--bomb.phase < -11) {
       state.bombs[slot] = null;
       state.map[bomb.cell] = ".";
@@ -334,17 +354,21 @@ function updateBombs(state) {
       fireFrame(state, bomb);
     }
   }
+  if (oldest) {
+    oldest.timer = -1;
+    oldest.order = 0x7fff;
+  }
 }
 
-function updateBlocks(state) {
+export function updateBlocks(state) {
   state.blocks = state.blocks.filter(block => {
-    const frames = BLOCK_FRAMES[block.symbol];
+    const frames = (state.blockFrames ?? BLOCK_FRAMES)[block.symbol];
     const frame = Math.floor(++block.age / 2);
     if (frame < frames.length) {
       overlay(state, block.cell, frames[frame]);
       return true;
     }
-    state.map[block.cell] = REVEALED[block.symbol];
+    state.map[block.cell] = (state.revealed ?? REVEALED)[block.symbol];
     return false;
   });
   state.burningItems = state.burningItems.filter(item => {
@@ -391,7 +415,7 @@ function spreadIllness(state) {
   }
 }
 
-function updateDeaths(state) {
+export function updateDeaths(state, contact) {
   for (const player of state.players) {
     if (player.status === "dying") {
       const phase = Math.floor(++player.deathAge / 3);
@@ -402,8 +426,8 @@ function updateDeaths(state) {
   for (const player of state.players) {
     if (player.status !== "alive") continue;
     const cell = cellOf(player.x, player.y);
-    if (state.danger.has(cell) || state.enemies.some(enemy =>
-      enemy.status === "alive" && cellOf(enemy.x + 8, enemy.y + 8) === cell)) {
+    if ((!(player.abilities & 8) && state.danger.has(cell)) || (contact ? contact(state, player) :
+      state.enemies.some(enemy => enemy.status === "alive" && cellOf(enemy.x + 8, enemy.y + 8) === cell))) {
       player.status = "dying";
       player.deathAge = 0;
       state.events.push("death");

@@ -17,7 +17,7 @@ test('battle, campaign and overworld atlases match the pixels emitted by the DOS
     ['15', 200, '67396c121d45f2a1'], ['19', 200, 'c3aadcdcc137d47d'],
     ['01', 200, '5ae5bb523b5a3dee'], ['04', 200, '33ae5e4fc4f47c22'],
     ['06', 200, '3c6766c00428a8a6'], ['07', 200, '319388c9d0ff705e'],
-    ['18', 200, 'ce59c8a69bac569c']
+    ['08', 200, '6501d1f16ecbd609'], ['18', 200, 'ce59c8a69bac569c']
   ]) {
     const atlas = decodeAtlas(await read('GFX/' + file + '.IMG'));
     assert.equal(atlas.height, height);

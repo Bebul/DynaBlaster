@@ -128,6 +128,7 @@ export function createWorldRenderer(canvas, assets) {
   const stages = new Map([
     [1, createStageRenderer(canvas, assets, 1, assets.world)],
     [2, createStageRenderer(canvas, assets, 2, assets.secondWorld)],
+    [3, createStageRenderer(canvas, assets, 3, assets.thirdWorld)],
   ]);
   const map = createPainter(canvas, assets, new Map([[0x1463, {base: 0, atlas: assets.worldMap}]]));
   const mapPalettes = [assets.worldMap.palette];

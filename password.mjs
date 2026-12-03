@@ -50,6 +50,6 @@ export function decodePassword(assets, input) {
   const world = read(4), stage = read(4), capacity = read(4), range = read(4);
   const speed = read(1) ? 0x3c0 : 0x300;
   // The DOS reader at CS:0F07 checks only the first of the five count bits.
-  if (read(1) || world < 1 || world > 2 || stage < 1 || stage > 8) return null;
+  if (read(1) || world < 1 || world > 3 || stage < 1 || stage > 8) return null;
   return {world, stage, equipment: {capacity, range, speed}};
 }

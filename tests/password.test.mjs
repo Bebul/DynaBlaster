@@ -14,10 +14,12 @@ test('stage passwords generated and accepted by the DOS writer and reader', () =
     [1, 8, 2, 7, 0x3c0, 0, 3, 'mchawvcz'], [1, 2, 1, 2, 0x240, 1, 7, 'ubfliqvv'],
     [2, 1, 1, 1, 0x240, 0, 6, 'mwvwqbhy'], [2, 5, 3, 4, 0x300, 0, 4, 'mxkwpoha'],
     [2, 8, 2, 7, 0x3c0, 1, 4, 'uxnkwivh'],
+    [3, 1, 1, 1, 0x240, 0, 6, 'mwvwjthy'], [3, 2, 3, 4, 0x300, 0, 4, 'mxfwveka'],
+    [3, 8, 2, 7, 0x3c0, 1, 4, 'uxkkhssh'],
   ]) {
     assert.equal(encodePassword(data, stage, {capacity, range, speed}, shift, flips, world), text);
     assert.deepEqual(decodePassword(data, text.toUpperCase()), {world, stage, equipment:{capacity, range, speed:Math.max(speed, 0x300)}});
   }
   assert.equal(decodePassword(data, 'aaaaaaaa'), null);
-  assert.equal(decodePassword(data, 'mwvwjthy'), null); // original password for world 3
+  assert.equal(decodePassword(data, 'mwvwqqly'), null); // original password for world 4
 });

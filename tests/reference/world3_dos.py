@@ -172,6 +172,7 @@ def verify_continuous():
         assert game.read(0x4f88) == record['world']
         verify_stage(game, record, bosses_by_world[record['world']])
     assert game.read(0x4f8c) == route['finalLives']
+    return game
 
 
 if __name__ == '__main__':

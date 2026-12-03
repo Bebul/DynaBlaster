@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { unpackImage } from '../assets.mjs';
-import { createCampaign } from '../campaign.mjs';
+import { createCampaign, stepCampaign } from '../campaign.mjs';
 import { updateCampaignEnemies } from '../campaign-enemies.mjs';
 
 const image = unpackImage(readFileSync(new URL('../original-DOS/DYNA.EXE', import.meta.url)));
@@ -62,4 +62,43 @@ test('three simultaneous kills animate and award the original score combo', () =
     }
   }
   assert.deepEqual(state.enemies.map(e => e.status), Array(3).fill('out'));
+});
+
+test('a keyboard replay clears stage 1–8 with the starting equipment', () => {
+  const state = createCampaign(assets, {stage: 8, seed: 7});
+  // Hold Fire and circle the outer corridor, then release Fire and enter the
+  // door. The second value is the number of 18 Hz steps holding each mask.
+  const down = 2, right = 8, up = 1, left = 4, fire = 16;
+  const inputs = [
+    [down | fire, 72], [right | fire, 86], [up | fire, 72], [left | fire, 86],
+    [down | fire, 72], [right | fire, 86], [up | fire, 63], [up, 9],
+    [left, 54], [down, 54], [left, 15], [right, 88],
+  ];
+  const milestones = [];
+  let previous;
+  for (const [mask, count] of inputs) {
+    for (let i = 0; i < count; i++) {
+      stepCampaign(state, mask);
+      const progress = [
+        state.enemies.filter(e => e.status === 'alive').length, state.boss.status,
+        state.boss.exitCell, state.players[0].status, state.score, state.status,
+      ];
+      if (JSON.stringify(progress) !== previous) milestones.push([state.tick, ...progress]);
+      previous = JSON.stringify(progress);
+    }
+  }
+  // These transitions come from the original x86 campaign loop with exactly
+  // these masks and seed. The last blast still delays the door after tick 569.
+  assert.deepEqual(milestones, [
+    [1,   2, 'alive', null, 'alive', 0, 'playing'],
+    [55,  1, 'alive', null, 'alive', 0, 'playing'],
+    [95,  1, 'alive', null, 'alive', 10, 'playing'],
+    [373, 0, 'alive', null, 'alive', 10, 'playing'],
+    [413, 0, 'alive', null, 'alive', 20, 'playing'],
+    [537, 0, 'dying', null, 'alive', 220, 'playing'],
+    [569, 0, 'out', null, 'alive', 220, 'playing'],
+    [595, 0, 'out', 138, 'alive', 220, 'playing'],
+    [669, 0, 'out', 138, 'exiting', 220, 'playing'],
+    [757, 0, 'out', 138, 'out', 220, 'worldClear'],
+  ]);
 });

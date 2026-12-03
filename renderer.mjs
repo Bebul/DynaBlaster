@@ -5,9 +5,10 @@ function raster(atlas, palette, masked) {
   const ctx = canvas.getContext('2d');
   const image = ctx.createImageData(canvas.width, canvas.height);
   for (let i = 0; i < atlas.pixels.length; i++) {
-    const color = atlas.pixels[i];
+    const index = atlas.pixels[i];
+    const color = typeof masked === 'number' ? masked : index;
     for (let c = 0; c < 3; c++) image.data[4 * i + c] = Math.round((palette[3 * color + c] >> 2) * 255 / 63);
-    image.data[4 * i + 3] = masked && color === 3 ? 0 : 255;
+    image.data[4 * i + 3] = masked && index === 3 ? 0 : 255;
   }
   ctx.putImageData(image, 0, 0);
   return canvas;
@@ -18,25 +19,51 @@ export function drawCastle(canvas, atlas) {
   canvas.getContext('2d').drawImage(scene, 0, 0, 256, 132, 0, 0, 256, 132);
 }
 
-export function createRenderer(canvas, assets) {
+export function createPainter(canvas, assets, sources) {
   const ctx = canvas.getContext('2d', {alpha: false});
   ctx.imageSmoothingEnabled = false;
-  const sources = new Map([
+  const word = assets.word;
+  let paletteKey;
+  function usePalette(key, palette) {
+    if (key === paletteKey) return;
+    paletteKey = key;
+    for (const source of sources.values()) {
+      source.variants ??= new Map();
+      source.current = palette;
+    }
+  }
+  function draw(target, offset, segment, width, height, x, y, masked) {
+    const source = sources.get(segment);
+    if (!source || width <= 0 || height <= 0) return;
+    const pos = offset - source.base;
+    const cacheKey = paletteKey + '/' + masked;
+    if (!source.variants.has(cacheKey)) source.variants.set(cacheKey, raster(source.atlas, source.current, masked));
+    target.drawImage(source.variants.get(cacheKey), pos % 320, Math.floor(pos / 320),
+      width, height, x, y, width, height);
+  }
+  function descriptor(target, address, x, y, masked = false) {
+    draw(target, word(address), word(address + 2), 4 * word(address + 4), word(address + 6), x, y, masked);
+  }
+  function tile(id, x, y) {
+    descriptor(ctx, 0x0ee2 + id * 8, x, y);
+  }
+  return {ctx, usePalette, draw, descriptor, tile};
+}
+
+export function createRenderer(canvas, assets) {
+  const {ctx, usePalette, draw, descriptor, tile} = createPainter(canvas, assets, new Map([
     [0x1463, {base: 0, atlas: assets.terrain}],
     [0x3170, {base: 8, atlas: assets.battleUi}],
     [0x4110, {base: 8, atlas: assets.actors}]
-  ]);
+  ]));
   const word = assets.word;
   const palettes = new Map();
-  let paletteKey;
   function applyPalette(players, cycle) {
     let skulls = 0;
     for (const p of players) {
       if (p.illnessTicks && (p.illnessTicks & 4)) skulls |= 1 << p.id;
     }
     const key = players.length + '/' + skulls + '/' + cycle;
-    if (key === paletteKey) return;
-    paletteKey = key;
     if (!palettes.has(key)) {
       const palette = assets.terrain.palette.slice();
       const copyDac = (pointer, index, count) => {
@@ -49,25 +76,7 @@ export function createRenderer(canvas, assets) {
       if (cycle >= 0) copyDac(cycle ? 0x3fa9 : 0x3fa6, 0x20, 1);
       palettes.set(key, palette);
     }
-    for (const source of sources.values()) {
-      source.variants ??= new Map();
-      source.current = palettes.get(key);
-    }
-  }
-  function draw(target, offset, segment, width, height, x, y, masked) {
-    const source = sources.get(segment);
-    if (!source) return;
-    const pos = offset - source.base;
-    const cacheKey = paletteKey + '/' + masked;
-    if (!source.variants.has(cacheKey)) source.variants.set(cacheKey, raster(source.atlas, source.current, masked));
-    target.drawImage(source.variants.get(cacheKey), pos % 320, Math.floor(pos / 320),
-      width, height, x, y, width, height);
-  }
-  function descriptor(target, address, x, y, masked = false) {
-    draw(target, word(address), word(address + 2), 4 * word(address + 4), word(address + 6), x, y, masked);
-  }
-  function tile(id, x, y) {
-    descriptor(ctx, 0x0ee2 + id * 8, x, y);
+    usePalette(key, palettes.get(key));
   }
   const ground = {'*': 1, A: 2, B: 2, C: 2, D: 2, a: 12, b: 13, c: 14};
   function render(state) {

@@ -32,12 +32,14 @@ function spawn(state, type, cell, heading) {
   const {word} = state.assets;
   const descriptor = 0x42d4 + 16 * type;
   const start = word(descriptor);
-  state.enemies[slot] = {
+  const enemy = {
     type, x: (cell % state.width) * 16 + 8, y: Math.floor(cell / state.width) * 16 + 24,
     status: 'alive', heading, flags: word(descriptor + 6), turnChance: word(descriptor + 10),
     cooldown: 0, period: word(descriptor + 4), clock: 0, start, pointer: start,
     deathAnimation: word(descriptor + 2), reward: word(descriptor + 8), sprite: frame(state.assets, start),
   };
+  state.enemies[slot] = enemy;
+  return enemy;
 }
 
 export function spawnCampaignEnemy(state, type, cell = randomCampaignFloor(state)) {
@@ -149,7 +151,8 @@ export function initCampaignEnemies(state, groups) {
     for (let i = 0; i < count; i++) spawn(state, type, randomCampaignFloor(state), 0);
   }
   state.bossSprites = [];
-  state.boss = state.stage === 8 ? createWorm() : null;
+  state.boss = null;
+  if (state.stage === 8) state.boss = state.world === 2 ? createEggLayer(state) : createWorm();
   updateCampaignEnemies(state); // The level preparation itself calls CS:4B73.
 }
 
@@ -170,7 +173,10 @@ export function updateCampaignEnemies(state) {
       state.hasKilledEnemy = true;
     }
   }
-  if (state.boss) updateWorldOneBoss(state);
+  if (state.boss) {
+    if (state.world === 2) updateWorldTwoBoss(state);
+    else updateWorldOneBoss(state);
+  }
 }
 
 export function campaignEnemyContact(state, player) {
@@ -270,6 +276,10 @@ export function updateWorldOneBoss(state) {
   }
   state.bossSprites = [];
   drawWorm(state, boss, hit);
+  checkBossExitAndContact(state, boss);
+}
+
+function checkBossExitAndContact(state, boss) {
   if (boss.status === 'out' && boss.exitCell === null &&
       state.enemies.every(mob => mob.status !== 'alive') && state.bombs.every(b => !b)) {
     boss.exitCell = randomCampaignFloor(state);
@@ -283,4 +293,74 @@ export function updateWorldOneBoss(state) {
     player.deathAge = 0;
     state.events.push('death');
   }
+}
+
+// CS:5D04 creates one boss in slot nine. Its animation advances through
+// four frames regardless of heading. The second world uses the 07.IMG set.
+function createEggLayer(state) {
+  const cell = randomCampaignFloor(state);
+  return {
+    status: 'alive', exitCell: null, segments: [{
+      x: (cell % state.width) * 16 + 8, y: Math.floor(cell / state.width) * 16 + 24,
+      status: 'alive', hp: 30, flags: 0x83, heading: 0, clock: 0, pointer: 0x6c92,
+    }],
+  };
+}
+
+function moveEggLayer(state, part) {
+  const along = part.heading & 1 ? part.x - 8 : part.y - 24;
+  if ((along & 15) === 0) {
+    const population = state.enemies.filter(e => e.status === 'alive').length;
+    if (population >= 8 && state.random(100) >= 20) part.heading = chooseDirection(state, part);
+    else if (!checkDirection(state, part)) part.heading = chooseDirection(state, part);
+    if (population < 8) {
+      // CS:6794 writes the new slot after the ordinary sprite pass. The egg
+      // plays its hatching frames once, then loops from the walking frames.
+      const egg = spawn(state, 12, cellAt(state, part.x, part.y), -72);
+      if (egg) {
+        egg.start += 0xc0;
+        egg.sprite = null;
+      }
+    }
+  }
+  if (part.heading >= 0) {
+    part.x += DX[part.heading];
+    part.y += DY[part.heading];
+  }
+}
+
+export function updateWorldTwoBoss(state) {
+  const boss = state.boss, part = boss.segments[0], {word} = state.assets;
+  let flash = false, offset = 0;
+  state.bossSprites = [];
+  if (part.status === 'alive') {
+    moveEggLayer(state, part);
+    if (state.danger.has(enemyCell(state, part))) {
+      flash = !!(state.tick & 1);
+      if (--part.hp < 0) {
+        part.status = boss.status = 'dying';
+        part.clock = 50;
+        part.pointer = 0x6ca4;
+        state.score += 200;
+        flash = false;
+      }
+    }
+  }
+  if (part.status === 'alive') {
+    if ((part.clock += 4) >= 14) {
+      part.clock = 0;
+      part.pointer += 4;
+      if (word(part.pointer) === 0xffff) part.pointer = 0x6c92;
+    }
+    if (part.hp <= 16) offset += 0x40;
+    if (part.hp <= 8) offset += 0x40;
+  } else if (part.status === 'dying' && (part.clock += 4) >= 110) {
+    part.clock = 100;
+    part.pointer += 4;
+    if (word(part.pointer) === 0xffff) part.status = boss.status = 'out';
+  }
+  if (part.status !== 'out') state.bossSprites.push({
+    ...frame(state.assets, part.pointer, offset), x: part.x, y: part.y - 2, flash,
+  });
+  checkBossExitAndContact(state, boss);
 }

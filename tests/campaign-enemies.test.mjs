@@ -24,25 +24,41 @@ const original = [
   '94b169d0c36b1a8149c4bf59baeb0641ff97a80fa3521fc76ce644d362e89699',
 ];
 
+const secondWorld = [
+  'd9d421087d32f963c1e58e088fca42024e45c9a999089bad6d5ace465da7b4e2',
+  '44c5b5a9f181593ee270e54271a58d1fb03aef94cccd65dadeaab53bc491e6e9',
+  'da1f43f37e07b2081067c025a974180bf90dc41b8b420e44df6914e738b16725',
+  '74de585e290bd6e69f8e8ab57feb658762613368dc8d638c6d787100a887985d',
+  '3c4ef3afa4bc0103f1a49581bbff376d1866a8b47da3d8be06fc97a574dcb4d0',
+  '2c7a128c8ce8bc413b43df06447465a51578a4c0365ae6f1ecd56aaa835f4964',
+  '21c92b7e0d9941e6c99cd9a46f92ee56b7a8fa7022d5025f208da2988b01343c',
+  'daaa724b492c88c4b8ac9d59b03a973e522ce68839bf8971d75f9ed28e52077b',
+];
+
 function hashWords(hash, words) {
   const bytes = Buffer.alloc(2 * words.length);
   words.forEach((v, i) => bytes.writeUInt16LE(v & 0xffff, i * 2));
   hash.update(bytes);
 }
 
-for (const [i, expected] of original.entries()) {
-  test(`world 1 stage ${i+1} follows DOS enemy paths and sprite pointers for 256 updates`, () => {
-    const state = createCampaign(assets, {stage: i + 1});
+const stages = [original, secondWorld].flatMap((hashes, index) =>
+  hashes.map((expected, i) => ({world: index + 1, stage: i + 1, expected})));
+
+for (const {world, stage, expected} of stages) {
+  test(`stage ${world}–${stage} follows DOS enemy paths and sprite pointers for 256 updates`, () => {
+    const state = createCampaign(assets, {world, stage});
     const hash = createHash('sha256');
     for (let tick = 0; tick <= 256; tick++) {
       state.tick = tick;
       if (tick) updateCampaignEnemies(state);
       for (const {x, y, heading, pointer, sprite} of state.enemies) {
-        hashWords(hash, [x, y, heading, pointer, sprite.offset, sprite.segment]);
+        hashWords(hash, [x, y, heading, pointer, sprite?.offset ?? 0xffff, sprite?.segment ?? 0xffff]);
       }
-      if (state.boss) state.boss.segments.forEach(({x, y, heading}, j) => {
+      if (state.boss) state.boss.segments.forEach(({x, y, heading, pointer}, j) => {
         const sprite = state.bossSprites.at(-j - 1);
-        hashWords(hash, [x, y, heading, sprite.offset, sprite.segment]);
+        const words = [x, y, heading];
+        if (world === 2) words.push(pointer);
+        hashWords(hash, [...words, sprite.offset, sprite.segment]);
       });
     }
     assert.equal(hash.digest('hex'), expected);

@@ -2,6 +2,9 @@ import { loadAssets } from './assets.mjs';
 import { createBattle, createDemo, stepBattle } from './engine.mjs';
 import { createKeyboard } from './keyboard.mjs';
 import { createRenderer, drawCastle } from './renderer.mjs';
+import { createCampaign, advanceCampaign, stepCampaign } from './campaign.mjs';
+import { createWorldRenderer } from './world-renderer.mjs';
+import { decodePassword, encodePassword } from './password.mjs';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('game');
@@ -10,13 +13,25 @@ const demo = byId('demo');
 const sound = byId('sound');
 const target = byId('target');
 const variant = byId('variant');
-const keys = createKeyboard();
+const solo = new URLSearchParams(location.search).get('mode') === 'solo';
+const keys = createKeyboard(solo);
 const interval = 1000 * 65536 / 1193182; // BIOS INT 1Ch.
+byId(solo ? 'solo-link' : 'battle-link').setAttribute('aria-current', 'page');
+if (solo) {
+  document.title = 'Dyna Blaster · První svět';
+  byId('subtitle').textContent = 'Kampaň pro jednoho hráče';
+  canvas.setAttribute('aria-label', 'Bludiště prvního světa');
+  document.querySelectorAll('.battle-only').forEach(el => { el.hidden = true; });
+  document.querySelectorAll('.solo-only').forEach(el => { el.hidden = false; });
+  document.querySelector('footer span').textContent = 'Znič nepřátele, odkryj východ pod cihlou a vstup do něj. V poslední etapě tě čeká boss.';
+  demo.hidden = true;
+}
 
 function setup(assets) {
-  const renderer = createRenderer(canvas, assets);
-  renderer.portrait(byId('portrait1'), 0);
-  renderer.portrait(byId('portrait2'), 1);
+  const battleRenderer = createRenderer(canvas, assets);
+  const renderer = solo ? createWorldRenderer(canvas, assets) : battleRenderer;
+  battleRenderer.portrait(byId('portrait1'), 0);
+  if (!solo) battleRenderer.portrait(byId('portrait2'), 1);
   drawCastle(byId('castle'), assets.title);
   let state, phase, replay, round, previous = 0, elapsed = 0;
   let audio, enabled = true, voice;
@@ -54,8 +69,9 @@ function setup(assets) {
     voice = oscillator;
   }
 
+  const newSeed = () => crypto.getRandomValues(new Uint8Array(1))[0];
   function fresh(scores) {
-    const [seed] = crypto.getRandomValues(new Uint8Array(1));
+    const seed = newSeed();
     return createBattle({seed, variant: Number(variant.value), winsToMatch: Number(target.value), scores});
   }
   function setPhase(next) {
@@ -64,6 +80,35 @@ function setup(assets) {
     previous = 0;
     elapsed = 0;
     if (phase !== 'playing') silence();
+    if (solo) {
+      const stage = 'Etapa 1–' + state.stage;
+      const boss = state.stage === 8;
+      const [status, action] = {
+        ready: ['První svět', 'Začít kampaň'],
+        playing: [boss ? 'Souboj s bossem' : stage, 'Pozastavit'],
+        paused: ['Pauza', 'Pokračovat'],
+        lifeLost: ['Ztráta života', 'Zkusit etapu znovu'],
+        stageClear: [stage + ' dokončena', 'Další etapa'],
+        continue: ['Životy vyčerpány', 'Pokračovat (' + state.continues + ')'],
+        gameOver: ['Konec hry', 'Nová kampaň'],
+        worldClear: ['První svět dokončen', 'Nová kampaň'],
+      }[phase];
+      byId('mode').textContent = 'Kampaň';
+      byId('round').textContent = stage;
+      byId('status').textContent = status;
+      play.textContent = action;
+      play.hidden = phase === 'playing' && boss;
+      byId('pause-hint').hidden = play.hidden;
+      play.disabled = false;
+      sound.disabled = false;
+      byId('password-form').hidden = phase !== 'ready';
+      const checkpoint = byId('checkpoint');
+      checkpoint.hidden = phase !== 'continue' && phase !== 'gameOver';
+      if (!checkpoint.hidden) checkpoint.textContent = 'Heslo pro návrat do etapy: ' +
+        encodePassword(assets, state.stage, state.checkpoint, state.random(2), state.random(8)).toUpperCase();
+      renderer.render(state);
+      return;
+    }
     let status, action;
     switch (phase) {
       case 'ready': status = 'Připraveno ke hře'; action = 'Hrát zápas'; break;
@@ -86,16 +131,31 @@ function setup(assets) {
     variant.disabled = target.disabled;
     renderer.render(state);
   }
+  function startSolo(options) {
+    const highScore = state?.highScore ?? 0;
+    state = createCampaign(assets, {seed: newSeed(), ...options});
+    state.highScore = highScore;
+  }
   function menu() {
     replay = false;
     round = 1;
-    state = fresh([0, 0]);
+    if (solo) {
+      startSolo();
+      byId('password-feedback').textContent = '';
+      byId('password').value = '';
+    } else state = fresh([0, 0]);
     setPhase('ready');
   }
   function focusGame() { canvas.focus({preventScroll: true}); }
   function primary() {
     activateAudio();
-    if (phase === 'playing') setPhase('paused');
+    if (phase === 'playing') {
+      if (!solo || state.stage !== 8) setPhase('paused');
+    } else if (solo) {
+      if (phase === 'worldClear' || phase === 'gameOver') menu();
+      else if (phase !== 'ready' && phase !== 'paused') advanceCampaign(state);
+      setPhase('playing');
+    }
     else {
       if (phase === 'matchOver' || (replay && phase === 'roundOver')) menu();
       if (phase === 'roundOver') { round++; state = fresh(state.scores.slice()); }
@@ -105,6 +165,19 @@ function setup(assets) {
     focusGame();
   }
   play.addEventListener('click', primary);
+  byId('password-form').addEventListener('submit', event => {
+    event.preventDefault();
+    if (!solo || phase !== 'ready') return;
+    const options = decodePassword(assets, byId('password').value);
+    if (!options) {
+      byId('password-feedback').textContent = 'Zadej platné osmipísmenné heslo z prvního světa.';
+      return;
+    }
+    activateAudio();
+    startSolo(options);
+    setPhase('playing');
+    focusGame();
+  });
   variant.addEventListener('change', () => { if (phase === 'ready') menu(); });
   canvas.addEventListener('click', () => {
     if (phase !== 'playing') primary();
@@ -130,8 +203,8 @@ function setup(assets) {
       return;
     }
     if (event.ctrlKey || event.altKey || event.metaKey) return;
-    if (event.target instanceof HTMLSelectElement) return;
-    if (event.target instanceof HTMLButtonElement && (code === 'Enter' || code === 'Space')) return;
+    if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return;
+    if (event.target.closest?.('button, a') && (code === 'Enter' || code === 'Space')) return;
     if (!event.repeat) {
       if (code === 'Escape' && phase !== 'ready') { event.preventDefault(); menu(); focusGame(); return; }
       if ((code === 'KeyP' && (phase === 'playing' || phase === 'paused')) ||
@@ -157,7 +230,8 @@ function setup(assets) {
       let dirty = false;
       while (elapsed >= interval && phase === 'playing') {
         elapsed -= interval;
-        stepBattle(state, keys.masks());
+        if (solo) stepCampaign(state, keys.masks()[0]);
+        else stepBattle(state, keys.masks());
         effect(state.events);
         dirty = true;
         if (state.status !== 'playing') setPhase(state.status);

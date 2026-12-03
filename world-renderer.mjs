@@ -35,7 +35,7 @@ export function createWorldRenderer(canvas, assets) {
     const cycle = state.tick < 5 ? -1 : (Math.floor(state.tick / 5) - 1) & 1;
     const clear = state.enemies.every(enemy => enemy.status !== 'alive');
     const flash = clear && (state.tick & 4) ? 1 : 0;
-    const key = cycle + '/' + flash;
+    const key = state.tick === 0 ? 'initial' : cycle + '/' + flash;
     if (!palettes.has(key)) {
       const palette = assets.world.palette.slice();
       const dac = (index, addr) => {
@@ -91,7 +91,8 @@ export function createWorldRenderer(canvas, assets) {
     for (const art of state.bossSprites) sprite(art, art.x, art.y);
     const p = state.players[0];
     if (p.status !== 'out' && p.status !== 'exiting') {
-      descriptor(ctx, 0x180c + p.frame * 16, p.x - 11, p.y - 13, p.flameProof && !(state.tick & 2) ? 0xfe : true);
+      const flash = p.status === 'alive' && (p.abilities & 8) && !(state.tick & 2);
+      descriptor(ctx, 0x180c + p.frame * 16, p.x - 11, p.y - 13, flash ? 0xfe : true);
     }
     for (const art of state.exitSprites) sprite(art, art.x, art.y);
     ctx.restore();

@@ -5,17 +5,21 @@ const profile = new Map([
   ['KeyX', [1, 8]], ['Space', [1, 16]],
 ]);
 
-export function createKeyboard() {
+export function createKeyboard(solo = false) {
   const held = new Set();
+  const isRemote = code => solo && (code === 'End' || code === 'Numpad1');
+  let detonate = false;
   return {
-    handles: code => profile.has(code),
+    handles: code => isRemote(code) || (profile.has(code) && (!solo || profile.get(code)[0] === 0)),
     set(code, down) {
+      if (down && isRemote(code) && !held.has(code)) detonate = true;
       if (down) held.add(code);
       else held.delete(code);
     },
-    clear: () => held.clear(),
+    clear() { held.clear(); detonate = false; },
     masks() {
-      const masks = [0, 0];
+      const masks = [detonate ? 32 : 0, 0];
+      detonate = false;
       for (const code of held) {
         const action = profile.get(code);
         if (action) masks[action[0]] |= action[1];

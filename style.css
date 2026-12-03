@@ -8,6 +8,15 @@
   --gold: #f4c655;
 }
 * { box-sizing: border-box; }
+[hidden] { display:none !important; }
+nav { display:flex; gap:20px; border-bottom:1px solid var(--line); }
+nav a { padding:10px 0; color:var(--muted); text-decoration:none; font-weight:600; }
+nav a[aria-current="page"] { color:var(--gold); box-shadow:inset 0 -2px var(--gold); }
+#password-form, #checkpoint { border-top:1px solid var(--line); padding:14px 0; }
+#password-form label { display:block; font-weight:600; }
+#password-form div { display:flex; gap:6px; margin-top:7px; }
+#password-form input { width:10ch; font:16px monospace; background:#141714; color:inherit; border:1px solid #60604e; padding:5px; }
+#password-feedback { color:var(--gold); margin-top:5px; }
 body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 42% 0%, #2a3023, transparent 75%); }
 main { max-width: 930px; margin: auto; padding: 26px 30px 20px; }
 header { min-height: 98px; position: relative; overflow: hidden; border-top: 3px solid var(--gold); border-bottom: 1px solid var(--line); display:flex; align-items:center; }

@@ -6,6 +6,7 @@ const port = Number(process.env.PORT ?? 8080);
 const types = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.mjs': 'text/javascript'};
 const files = new Set([
   'index.html', 'style.css', 'app.mjs', 'assets.mjs', 'keyboard.mjs', 'renderer.mjs', 'engine.mjs',
+  'campaign.mjs', 'campaign-enemies.mjs', 'world-renderer.mjs', 'password.mjs',
   'original-DOS/DYNA.EXE', 'original-DOS/DEMO.DAT',
   ...['01','02','04','05','06','15','19'].map(id => 'original-DOS/GFX/' + id + '.IMG')
 ]);

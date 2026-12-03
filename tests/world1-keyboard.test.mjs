@@ -9,6 +9,7 @@ const read = path => readFileSync(new URL(path, import.meta.url));
 const records = [
   ...JSON.parse(read('./reference/world1-keyboard.json')),
   ...JSON.parse(read('./reference/world2-keyboard.json')),
+  ...JSON.parse(read('./reference/world3-keyboard.json')),
 ];
 const continuous = JSON.parse(read('./reference/world1-continuous.json'));
 const secondWorld = JSON.parse(read('./reference/world2-continuous.json'));

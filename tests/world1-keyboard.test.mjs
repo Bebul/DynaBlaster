@@ -6,7 +6,10 @@ import { unpackImage } from '../assets.mjs';
 import { advanceCampaign, createCampaign, stepCampaign } from '../campaign.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url));
-const records = JSON.parse(read('./reference/world1-keyboard.json'));
+const records = [
+  ...JSON.parse(read('./reference/world1-keyboard.json')),
+  ...JSON.parse(read('./reference/world2-keyboard.json')),
+];
 const continuous = JSON.parse(read('./reference/world1-continuous.json'));
 const image = unpackImage(read('../original-DOS/DYNA.EXE'));
 const ds = new DataView(image.buffer, image.byteOffset + 0x9650);
@@ -24,7 +27,7 @@ function playThrough(state, replay) {
   for (const [mask, count] of replay.runs) {
     for (let i = 0; i < count; i++) {
       stepCampaign(state, mask);
-      hashWords(scroll, [state.cameraY]);
+      hashWords(scroll, [state.shape === 1 ? state.cameraX : state.cameraY]);
       const player = state.players[0];
       if (player.status === 'exiting') entered ??= state.tick;
       const alive = state.enemies.filter(e => e.status === 'alive');
@@ -43,13 +46,13 @@ function playThrough(state, replay) {
   assert.equal(state.tick, replay.cleared);
   assert.equal(state.map.indexOf('u'), replay.door);
   assert.equal(state.score, replay.score);
-  assert.equal(hash.digest('hex'), replay.frameHash, `1–${state.stage} game state`);
+  assert.equal(hash.digest('hex'), replay.frameHash, `${state.world}–${state.stage} game state`);
   if (replay.cameraHash) assert.equal(scroll.digest('hex'), replay.cameraHash);
   if (replay.bossHash) assert.equal(worm.digest('hex'), replay.bossHash);
 }
 
 for (const replay of records) {
-  test(`keyboard playthrough of 1–${replay.stage} matches DOS through the exit`, () => {
+  test(`keyboard playthrough of ${replay.world ?? 1}–${replay.stage} matches DOS through the exit`, () => {
     playThrough(createCampaign(assets, replay), replay);
   });
 }

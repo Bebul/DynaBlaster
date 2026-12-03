@@ -149,3 +149,61 @@ test('retry and stage changes retain the DOS fractional movement on each axis', 
     assert.deepEqual([p.x, p.y, p.remainderX, p.remainderY], [32, 51, 64, 0]);
   }
 });
+
+test('horizontal rooms address players, bombs, flames and tiles with a 31-cell stride', () => {
+  const game = createCampaign(assets, {world: 2, stage: 5});
+  assert.deepEqual([game.world, game.width, game.height], [2, 31, 13]);
+  game.enemies.length = 0;
+  const p = game.players[0];
+  const col = 23, row = 7, cell = row * 31 + col;
+  p.x = col * 16 + 16;
+  p.y = row * 16 + 32;
+  game.map[cell] = 'h';
+  game.map[cell + 31] = '.';
+  game.map[cell + 62] = 'U';
+  game.map[cell + 1] = 'E';
+  p.range = 2;
+  stepCampaign(game, 16 | 8);
+  assert.deepEqual([p.x, p.y, game.cameraX, game.cameraY], [384, 144, 256, 0]);
+  assert.deepEqual([game.bombs[0].cell, game.bombs[0].col, game.bombs[0].row], [cell, col, row]);
+  stepCampaign(game, 32);
+  stepCampaign(game);
+  stepCampaign(game);
+  assert.equal(game.map[cell + 62], 'V');
+  assert.equal(game.map[cell + 1], 'V');
+  assert.equal(p.status, 'dying');
+  assert(game.danger.has(cell + 31));
+  assert(game.tiles.some(tile => tile.col === col && tile.row === row + 1));
+});
+
+test('fire protection from 2–2 prevents flame damage and still permits enemy contact', () => {
+  const game = createCampaign(assets, {world: 2, stage: 2});
+  assert.equal(game.map[game.hiddenBonusCell], 'L');
+  const [enemy] = game.enemies;
+  game.enemies.length = 0;
+  game.map[16] = 'l';
+  stepCampaign(game, 16);
+  for (let i = 0; i < 55; i++) stepCampaign(game);
+  assert(game.danger.has(16));
+  assert.equal(game.players[0].status, 'alive');
+  Object.assign(enemy, {x: 24, y: 40});
+  game.enemies.push(enemy);
+  game.bombs.fill(null);
+  stepCampaign(game);
+  assert.equal(game.players[0].status, 'dying');
+});
+
+test('world changes retain lives, score and permanent equipment and clear the ability mask at CS:5364', () => {
+  const game = createCampaign(assets, {stage: 8, equipment: {capacity: 3, range: 4, speed: 0x3c0}});
+  const random = game.random;
+  Object.assign(game.players[0], {abilities: 15, remainderX: 64, remainderY: 192});
+  Object.assign(game, {status: 'worldClear', score: 123, highScore: 200, lives: 1, continues: 2});
+  stepCampaign(game, 16);
+  assert.deepEqual([game.world, game.stage, game.status], [1, 8, 'worldClear']);
+  advanceCampaign(game);
+  assert.deepEqual([game.world, game.stage, game.status], [2, 1, 'playing']);
+  assert.equal(game.random, random);
+  assert.deepEqual(game.checkpoint, {capacity: 3, range: 4, speed: 0x3c0, abilities: 0});
+  assert.deepEqual([game.score, game.highScore, game.lives, game.continues], [123, 200, 1, 2]);
+  assert.deepEqual([game.players[0].remainderX, game.players[0].remainderY], [64, 192]);
+});

@@ -65,7 +65,7 @@ function makePlayer(id, wins) {
 
 export function makeState(map, scores, winsToMatch, random, variant) {
   return {
-    map, scores: [...scores], winsToMatch, random, variant,
+    map, width: WIDTH, height: HEIGHT, scores: [...scores], winsToMatch, random, variant,
     players: scores.map((wins, id) => makePlayer(id, wins)),
     bombs: Array(8).fill(null), enemies: [], blocks: [], burningItems: [], tiles: [],
     danger: new Set(), events: [], status: "playing", winner: null, tick: 0, endTicks: 0,
@@ -92,8 +92,8 @@ export function createDemo(bytes) {
   return state;
 }
 
-export function cellOf(x, y) {
-  return ((y - 24) >> 4) * WIDTH + ((x - 8) >> 4);
+export function cellOf(x, y, width = WIDTH) {
+  return ((y - 24) >> 4) * width + ((x - 8) >> 4);
 }
 
 function canWalk(tile, abilities) {
@@ -194,18 +194,18 @@ function updateEnemies(state) {
 
 // CS:483C–49A7. The perpendicular correction is also applied when the
 // forward neighbour is open. At a blocked corner only the correction moves.
-function movePixel(map, player, direction) {
+function movePixel({map, width}, player, direction) {
   const {dx, dy} = direction;
   const offsetX = ((player.x - 8) & 15) - 8;
   const offsetY = ((player.y - 24) & 15) - 8;
   const along = dx ? offsetX : offsetY;
   const across = dx ? offsetY : offsetX;
   const side = Math.sign(across);
-  const next = cellOf(player.x, player.y) + dx + WIDTH * dy;
+  const next = cellOf(player.x, player.y, width) + dx + width * dy;
   if (along !== 0 || canWalk(map[next], player.abilities)) {
     player.x += dx || -side;
     player.y += dy || -side;
-  } else if (side && canWalk(map[next + side * (dx ? WIDTH : 1)], player.abilities)) {
+  } else if (side && canWalk(map[next + side * (dx ? width : 1)], player.abilities)) {
     player.x += dx ? 0 : side;
     player.y += dy ? 0 : side;
   }
@@ -223,7 +223,7 @@ export function walk(state, player, mask, onPixel) {
     }
     let moved = 0;
     for (let i = 0; i < speed; i++) {
-      movePixel(state.map, player, direction);
+      movePixel(state, player, direction);
       moved++;
       if (onPixel?.()) break;
     }
@@ -254,18 +254,18 @@ const BLAST_ARM = [0, 3, 2, 1, 0, 0, 1, 1, 2, 3];
 const BLAST_TIPS = [28, 32, 36, 40]; // up, right, down, left
 
 function overlay(state, cell, tileId) {
-  state.tiles.push({col: cell % WIDTH, row: Math.floor(cell / WIDTH), tileId});
+  state.tiles.push({col: cell % state.width, row: Math.floor(cell / state.width), tileId});
 }
 
 export function placeBomb(state, player) {
-  const cell = cellOf(player.x, player.y);
+  const cell = cellOf(player.x, player.y, state.width);
   if (state.map[cell] !== "." || player.placed >= player.capacity) return;
   const slot = state.bombs.indexOf(null);
   if (slot < 0) return;
   state.map[cell] = "+";
   player.placed++;
   state.bombs[slot] = {
-    col: cell % WIDTH, row: Math.floor(cell / WIDTH), cell, owner: player.id,
+    col: cell % state.width, row: Math.floor(cell / state.width), cell, owner: player.id,
     phase: 0, clock: 0, timer: player.abilities & 4 ? 0x7fff : 210, arms: [],
     order: state.tick,
   };
@@ -306,7 +306,7 @@ function ignite(state, bomb) {
   // A bomb can affect another slot in the same update. Preserve DOS ordering.
   for (const dir of [1, 2, 3, 0]) {
     const {dx, dy} = DIRECTIONS[dir];
-    bomb.arms[dir] = traceArm(state, bomb.cell, dx + WIDTH * dy, owner.range);
+    bomb.arms[dir] = traceArm(state, bomb.cell, dx + state.width * dy, owner.range);
   }
   state.events.push("blast");
 }
@@ -317,7 +317,7 @@ function fireFrame(state, bomb) {
   state.danger.add(bomb.cell);
   for (const [direction, length] of bomb.arms.entries()) {
     const {dx, dy} = DIRECTIONS[direction];
-    const delta = dx + WIDTH * dy;
+    const delta = dx + state.width * dy;
     for (let i = 1; i <= Math.abs(length); i++) {
       const cell = bomb.cell + i * delta;
       state.danger.add(cell);
@@ -425,7 +425,7 @@ export function updateDeaths(state, contact) {
   }
   for (const player of state.players) {
     if (player.status !== "alive") continue;
-    const cell = cellOf(player.x, player.y);
+    const cell = cellOf(player.x, player.y, state.width);
     if ((!(player.abilities & 8) && state.danger.has(cell)) || (contact ? contact(state, player) :
       state.enemies.some(enemy => enemy.status === "alive" && cellOf(enemy.x + 8, enemy.y + 8) === cell))) {
       player.status = "dying";

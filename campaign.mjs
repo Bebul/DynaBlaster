@@ -5,13 +5,14 @@ import {
 
 // CS:5462 copies the whole 440-byte template before CS:32BD draws positions.
 // The random moduli include the right/bottom endpoints, even on shorter maps.
-export function campaignLayout(assets, stage, random) {
-  if (!Number.isInteger(stage) || stage < 1 || stage > 8) throw new RangeError('Neznámá etapa světa 1.');
+export function campaignLayout(assets, stage, random, world = 1) {
+  if (world !== 1 && world !== 2) throw new RangeError('Neznámý svět.');
+  if (!Number.isInteger(stage) || stage < 1 || stage > 8) throw new RangeError('Neznámá etapa.');
   const {word, byte} = assets;
-  const world = word(0x4fbe);
-  const record = word(world + 2 + stage * 2);
+  const worldRecord = word(0x4fbc + 2 * world);
+  const record = word(worldRecord + 2 + stage * 2);
   const shape = word(record);
-  const width = 15, height = shape === 2 ? 29 : 13;
+  const width = shape === 1 ? 31 : 15, height = shape === 2 ? 29 : 13;
   const template = word(0x4fb6 + shape * 2);
   const buffer = Array.from({length: 440}, (_, i) => String.fromCharCode(byte(template + i)));
   function replaceBrick(symbol) {
@@ -34,7 +35,7 @@ export function campaignLayout(assets, stage, random) {
   for (let p = 0x4fa0; byte(p) !== 0xff; p++) borders.add(String.fromCharCode(byte(p)));
   const initialMap = buffer.slice(0, width * height);
   return {
-    stage, width, height, shape, initialMap, groups, hiddenBonusCell,
+    world, stage, width, height, shape, initialMap, groups, hiddenBonusCell,
     map: initialMap.map(symbol => borders.has(symbol) ? '*' : symbol),
     bricksRemaining: word(0x34b6 + shape * 2) - openings,
   };
@@ -52,13 +53,13 @@ function blockRules({word}) {
   return {blockFrames, revealed};
 }
 
-function startStage(state, stage, equipment) {
-  const layout = campaignLayout(state.assets, stage, state.random);
+function startStage(state, stage, equipment, world = state.world) {
+  const layout = campaignLayout(state.assets, stage, state.random, world);
   // CS:53F0 restores the spawn position but keeps the low bytes at +04/+06.
   const {remainderX = 0, remainderY = 0} = state.players?.[0] ?? {};
   const common = makeState(layout.map, [0], 1, state.random, 0);
   Object.assign(state, common, layout, {
-    mode: 'campaign', secondsRemaining: 240, clockTicks: 0, cameraY: 0,
+    mode: 'campaign', secondsRemaining: 240, clockTicks: 0, cameraX: 0, cameraY: 0,
     exitSprites: [], boss: null, hasKilledEnemy: stage === 8, idleTicks: 0xca8,
     checkpoint: {...equipment}, timeout: false, exitReady: false,
   });
@@ -67,7 +68,7 @@ function startStage(state, stage, equipment) {
   return state;
 }
 
-export function createCampaign(assets, {seed = 0, stage = 1, equipment = {}} = {}) {
+export function createCampaign(assets, {seed = 0, world = 1, stage = 1, equipment = {}} = {}) {
   const state = {
     assets, random: randomSource(seed), ...blockRules(assets),
     lives: 2, continues: 3, highScore: 0, score: 0,
@@ -85,11 +86,11 @@ export function createCampaign(assets, {seed = 0, stage = 1, equipment = {}} = {
     for (let i = 0; i < 4; i++) spawnCampaignEnemy(state, type, cell);
   };
   const {capacity = 1, range = 1, speed = 0x240} = equipment;
-  return startStage(state, stage, {capacity, range, speed, abilities: 0});
+  return startStage(state, stage, {capacity, range, speed, abilities: 0}, world);
 }
 
 function pickup(state, p) {
-  const cell = cellOf(p.x, p.y);
+  const cell = cellOf(p.x, p.y, state.width);
   const symbol = state.map[cell];
   state.exitReady = symbol === 'u' && state.enemies.every(enemy => enemy.status !== 'alive');
   switch (symbol) {
@@ -177,14 +178,17 @@ export function stepCampaign(state, mask = 0) {
     if (p.status === 'alive') pickup(state, p);
   }
   if (p.status === 'exiting') animateExit(state, p);
-  if (state.stage === 1) {
+  if (state.world === 1 && state.stage === 1) {
     if (p.status !== 'alive' || (mask & 15)) state.idleTicks = 0xca8;
     else if (--state.idleTicks < 0) {
       state.map[randomCampaignFloor(state)] = 'p';
       state.idleTicks = 0x7fff;
     }
   }
-  if (state.shape === 2 && p.status === 'alive') state.cameraY = Math.max(0, Math.min(256, p.y - 128));
+  if (p.status === 'alive') {
+    if (state.shape === 1) state.cameraX = Math.max(0, Math.min(256, p.x - 128));
+    if (state.shape === 2) state.cameraY = Math.max(0, Math.min(256, p.y - 128));
+  }
   state.score = Math.min(64000, state.score);
   state.highScore = Math.max(state.highScore, state.score);
   if (state.status !== 'playing') return state;
@@ -201,8 +205,11 @@ export function stepCampaign(state, mask = 0) {
 }
 
 export function advanceCampaign(state) {
-  if (state.status === 'stageClear') {
+  const nextWorld = state.status === 'worldClear' && state.world === 1;
+  if (state.status === 'stageClear' || nextWorld) {
     const {capacity, range, speed, abilities} = state.players[0];
+    // CS:5364 clears the ability word when loading a new world's graphics.
+    if (nextWorld) return startStage(state, 1, {capacity, range, speed, abilities: 0}, 2);
     return startStage(state, state.stage + 1, {capacity, range, speed, abilities: abilities & ~8});
   }
   if (state.status === 'continue') {

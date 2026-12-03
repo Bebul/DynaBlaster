@@ -1,0 +1,176 @@
+"""Rebuild world1-dos.json with Python 3, Unicorn 2 and Node, from the repo root.
+
+Run: python tests/reference/world1_dos.py
+Only graphics, sound and menu calls are stubbed. All random values, map edits,
+motion, bomb updates, enemy AI and boss transitions below run as original x86.
+"""
+import hashlib
+import json
+import struct
+import subprocess
+from pathlib import Path
+
+from unicorn import Uc, UC_ARCH_X86, UC_MODE_16
+from unicorn.x86_const import (UC_X86_REG_CS, UC_X86_REG_DS, UC_X86_REG_ES,
+                               UC_X86_REG_SS, UC_X86_REG_SP, UC_X86_REG_IP)
+
+ROOT = Path(__file__).resolve().parents[2]
+IMAGE = subprocess.check_output(["node", "--input-type=module", "-e", """
+import { readFileSync } from 'node:fs';
+import { unpackImage } from './assets.mjs';
+process.stdout.write(unpackImage(readFileSync('original-DOS/DYNA.EXE')));
+"""], cwd=ROOT)
+assert hashlib.sha256(IMAGE).hexdigest() == "c490ac052c11e40c5c1a9d7d5ec4f32eec12a7d513ccb80f2d57cbad725af6de"
+DS = 0x9650
+PLAYER = 0x3c5e
+ENEMY = 0x4d50
+BOSS = 0x72a4
+
+
+class World:
+    def __init__(self, stage, seed=0):
+        self.cpu = Uc(UC_ARCH_X86, UC_MODE_16)
+        self.cpu.mem_map(0, 0x100000)
+        self.cpu.mem_write(0, IMAGE)
+        for reg, value in [(UC_X86_REG_CS, 0), (UC_X86_REG_DS, DS // 16),
+                           (UC_X86_REG_ES, DS // 16), (UC_X86_REG_SS, 0x8000)]:
+            self.cpu.reg_write(reg, value)
+        # Background, sprite and text drawing, DAC I/O, music and SFX.
+        for address in [0x402a, 0x86a, 0x89b, 0x8b2, 0x9e6, 0x4c7, 0x6dd1,
+                        0x6d40, 0x583c, 0xc04, 0x6cbb, 0x118b]:
+            self.cpu.mem_write(address, b'\xc3')
+        self.write(0x4f88, 1)
+        self.write(0x4f8a, stage)
+        self.write(0x4f78, self.read(self.read(0x4fbe) + 2 + 2 * stage))
+        self.write(0x37cc, seed)
+        self.write(PLAYER + 0xc, 1)
+        self.write(PLAYER + 0x12, 1)
+        self.write(0x3a54, 0x240)
+        self.write(0x4f8c, 2)
+        self.write(0x4f8e, 3)
+        self.call(0x53e1, 0x5483)
+        self.width = self.read(0x26f4)
+        self.height = self.read(0x26f6)
+        self.initial = self.map_hash()
+        self.call(0x57ec)
+        self.call(0x548f, 0x54a4)  # includes the pre-game player and enemy update
+        self.call(0x550f, 0x5532)
+        self.tick = 0
+
+    def read(self, addr):
+        return int.from_bytes(self.cpu.mem_read(DS + addr, 2), "little")
+
+    def write(self, addr, value):
+        self.cpu.mem_write(DS + addr, struct.pack("<H", value & 0xffff))
+
+    def call(self, start, end=0xfffe):
+        self.cpu.reg_write(UC_X86_REG_SP, 0xf00)
+        self.cpu.mem_write(0x80f00, struct.pack("<H", 0xfffe))
+        self.cpu.emu_start(start, end, count=2000000)
+        assert self.cpu.reg_read(UC_X86_REG_IP) == end, hex(start)
+
+    def map_hash(self):
+        grid = self.cpu.mem_read(DS + 0x726, self.width * self.height)
+        return hashlib.sha256(grid).hexdigest()
+
+    def enemies(self):
+        slots = range(ENEMY, ENEMY + 15 * 0x24, 0x24)
+        return [[self.read(p + 0xc), self.read(p), self.read(p+2)]
+                for p in slots if self.read(p) != 0xffff and self.read(p+0xc) < 0x8000]
+
+    def worms(self):
+        return [[self.read(p), self.read(p+2), self.read(p+0x14)]
+                for p in range(BOSS, BOSS+6*0x26, 0x26) if self.read(p) != 0xffff]
+
+    def step(self, mask):
+        self.tick += 1
+        self.write(0x1c, self.tick)
+        self.write(PLAYER + 0x1a, mask)
+        self.call(0x5540, 0x559d)
+        if self.read(0x4f7c) == 0:
+            self.call(0x55a7, 0x55da)
+
+    def clear_enemies(self):
+        for slot in range(ENEMY, ENEMY + 15 * 0x24, 0x24):
+            self.write(slot, 0xffff)
+        self.write(0x4200, 0)
+
+    def snapshot(self):
+        return [self.tick, self.read(PLAYER), self.read(PLAYER+2),
+                self.map_hash(), self.enemies()]
+
+
+def collect():
+    stages = []
+    for stage in range(1, 9):
+        world = World(stage)
+        record = {"initial": world.initial, "steps": [world.snapshot()]}
+        if stage == 8:
+            record["worm"] = [world.worms()]
+        for tick in range(1, 65):
+            mask = 8 if tick <= 9 else 4 if tick <= 16 else 0
+            world.step(mask | (16 if tick == 6 else 0))
+            if tick in (1, 9, 16, 54, 64):
+                record["steps"].append(world.snapshot())
+                if stage == 8:
+                    record["worm"].append(world.worms())
+        stages.append(record)
+    death = World(1)
+    history = []
+    previous = None
+    for tick in range(1, 150):
+        death.step(16 if tick == 1 else 0)
+        phase = "out" if death.read(PLAYER) == 0xffff else (
+            "dying" if death.read(PLAYER+8) >= 0x8000 else "alive")
+        status = [phase, death.read(0x4f7c)]
+        if status != previous:
+            history.append([tick, *status])
+        previous = status
+        if status[1] == 1:
+            break
+    # Controlled door case: uncovered door, player one pixel from its centre;
+    # living monsters lock it. Remove them and cross the centre again.
+    door = World(1)
+    door.cpu.mem_write(DS+0x726+16, b'u')
+    door.write(PLAYER, 31)
+    door.step(8)
+    assert door.read(PLAYER+10) != 0xffff
+    door.clear_enemies()
+    door.write(PLAYER, 31)
+    door.write(PLAYER+2, 48)
+    door.step(8)
+    assert door.read(PLAYER+10) == 0xffff
+    while door.read(0x4f7c) == 0 and door.tick < 100:
+        door.step(0)
+    assert door.read(0x4f7c) == 2
+    # Isolate the original boss hitbox. The flame list covers each segment's
+    # current cell and its neighbours so that the two-pixel move cannot escape.
+    boss = World(8)
+    boss.clear_enemies()
+    trace = []
+    for tick in range(1, 160):
+        boss.write(0x1c, tick)
+        hazards = set()
+        if tick <= 51:
+            for x, y, hp in boss.worms():
+                cell = (x >> 4) + (((y - 16) >> 4) << 8)
+                hazards.update(cell + d for d in (0, -1, 1, -256, 256))
+        end = 0x3e54
+        for cell in sorted(hazards):
+            boss.write(end, cell)
+            end += 2
+        boss.write(0x3a52, end)
+        boss.call(0x5e9b)
+        opened = boss.cpu.mem_read(DS+0x6b77, 1)[0] != 0
+        if tick in (1, 50, 51, 52, 70) or opened:
+            trace.append({"tick": tick, "segments": boss.worms(), "score": boss.read(0x3a50),
+                          "door": bytes(boss.cpu.mem_read(DS+0x726, 195)).find(b'u')})
+        if opened:
+            break
+    assert opened
+    return {"stages": stages, "death": history, "doorCompleteTick": door.tick, "bossHits": trace}
+
+
+if __name__ == "__main__":
+    output = Path(__file__).with_name("world1-dos.json")
+    output.write_text(json.dumps(collect(), separators=(",", ":")) + "\n", encoding="utf-8")

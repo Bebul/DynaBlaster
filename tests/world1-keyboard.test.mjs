@@ -11,6 +11,7 @@ const records = [
   ...JSON.parse(read('./reference/world2-keyboard.json')),
 ];
 const continuous = JSON.parse(read('./reference/world1-continuous.json'));
+const secondWorld = JSON.parse(read('./reference/world2-continuous.json'));
 const image = unpackImage(read('../original-DOS/DYNA.EXE'));
 const ds = new DataView(image.buffer, image.byteOffset + 0x9650);
 const assets = {byte: p => ds.getUint8(p), word: p => ds.getUint16(p, true)};
@@ -57,14 +58,15 @@ for (const replay of records) {
   });
 }
 
-test('one continuous keyboard playthrough matches all eight DOS stage exits', () => {
+test('one continuous keyboard playthrough matches all sixteen DOS stage exits', () => {
   const state = createCampaign(assets, {seed: continuous.seed});
-  for (const replay of continuous.stages) {
+  for (const replay of [...continuous.stages, ...secondWorld.stages]) {
+    if (state.status !== 'playing') advanceCampaign(state);
+    assert.equal(state.world, replay.world ?? 1);
     assert.equal(state.stage, replay.stage);
     const {capacity, range, speed, abilities} = state.players[0];
     assert.deepEqual([capacity, range, speed, abilities], replay.startEquipment);
     playThrough(state, replay);
-    if (state.status === 'stageClear') advanceCampaign(state);
   }
   assert.equal(state.status, 'worldClear');
   assert.equal(state.lives, 2);

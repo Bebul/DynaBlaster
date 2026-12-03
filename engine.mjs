@@ -23,7 +23,7 @@ const RNG_BYTES = [
 export function randomSource(seed) {
   const table = Uint8Array.from(RNG_BYTES.match(/../g), byte => parseInt(byte, 16));
   let index = seed & 255;
-  return limit => {
+  const random = limit => {
     const word = table[index] | table[index + 1] << 8;
     const next = table[index + 1] | table[index + 2] << 8;
     const mixed = word ^ next;
@@ -32,6 +32,29 @@ export function randomSource(seed) {
     index = (index + word + 1) & 127;
     return word % limit;
   };
+  random.stateKey = () => String.fromCharCode(index, ...table);
+  return random;
+}
+
+// Original DOS coordinate draws can repeat the entire mutable RNG state
+// without hitting an eligible cell. Only that proof of a cycle permits a
+// row-major fallback. Equal coordinates alone can occur in a productive run.
+export function pickRandomCell(random, drawCell, accepts, cellCount) {
+  let cell = drawCell();
+  if (accepts(cell)) return cell;
+  let first = 0;
+  while (first < cellCount && !accepts(first)) first++;
+  if (first === cellCount) return null;
+  const seen = new Set();
+  do {
+    const key = random.stateKey?.();
+    if (key !== undefined) {
+      if (seen.has(key)) return first;
+      seen.add(key);
+    }
+    cell = drawCell();
+  } while (!accepts(cell));
+  return cell;
 }
 
 function arena(random, variant) {

@@ -1,4 +1,4 @@
-import { cellOf, makeState, placeBomb, randomSource, updateBlocks, updateBombs, updateDeaths, walk } from './engine.mjs';
+import { cellOf, makeState, pickRandomCell, placeBomb, randomSource, updateBlocks, updateBombs, updateDeaths, walk } from './engine.mjs';
 import {
   campaignEnemyContact, initCampaignEnemies, randomCampaignFloor, spawnCampaignEnemy, updateCampaignEnemies,
 } from './campaign-enemies.mjs';
@@ -18,9 +18,9 @@ export function campaignLayout(assets, stage, random, world = 1) {
   const template = word(0x4fb6 + shape * 2);
   const buffer = Array.from({length: 440}, (_, i) => String.fromCharCode(byte(template + i)));
   function replaceBrick(symbol) {
-    let index;
-    do { index = random(height + 1) * width + random(width + 1); }
-    while (buffer[index] !== 'E');
+    const index = pickRandomCell(random, () => random(height + 1) * width + random(width + 1),
+      cell => buffer[cell] === 'E', width * height);
+    if (index === null) throw new RangeError('V šabloně etapy chybí požadovaná cihla.');
     buffer[index] = symbol;
     return index;
   }
@@ -91,8 +91,8 @@ export function createCampaign(assets, {seed = 0, world = 1, stage = 1, equipmen
   };
   // CS:42D8 and 4374. The last two bricks can reveal extra score items.
   state.onHitBrick = (cell, symbol) => {
-    if (symbol === 'U' && state.bricksRemaining === 1) state.map[randomCampaignFloor(state)] = 's';
-    if (state.bricksRemaining === 2 && !state.hasKilledEnemy) state.map[randomCampaignFloor(state)] = 'o';
+    if (symbol === 'U' && state.bricksRemaining === 1) placeScoreItem(state, 's');
+    if (state.bricksRemaining === 2 && !state.hasKilledEnemy) placeScoreItem(state, 'o');
     state.bricksRemaining--;
     if (cell === state.hiddenBonusCell) state.hiddenBonusCell = null;
   };
@@ -103,6 +103,11 @@ export function createCampaign(assets, {seed = 0, world = 1, stage = 1, equipmen
   };
   const {capacity = 1, range = 1, speed = 0x240} = equipment;
   return startStage(state, stage, {capacity, range, speed, abilities: 0}, world);
+}
+
+function placeScoreItem(state, symbol) {
+  const cell = randomCampaignFloor(state);
+  if (cell !== null) state.map[cell] = symbol;
 }
 
 function pickup(state, p) {
@@ -198,7 +203,7 @@ export function stepCampaign(state, mask = 0) {
   if (state.world === 1 && state.stage === 1) {
     if (p.status !== 'alive' || (mask & 15)) state.idleTicks = 0xca8;
     else if (--state.idleTicks < 0) {
-      state.map[randomCampaignFloor(state)] = 'p';
+      placeScoreItem(state, 'p');
       state.idleTicks = 0x7fff;
     }
   }

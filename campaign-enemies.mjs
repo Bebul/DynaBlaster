@@ -1,3 +1,5 @@
+import {pickRandomCell} from './engine.mjs';
+
 // Coordinates here are DOS sprite origins. Collision uses the tile under the
 // centre, whereas the chasing routine compares the unadjusted sprite origin.
 const DX = [0, 1, 0, -1];
@@ -8,17 +10,14 @@ const cellAt = (state, x, y) => row(y) * state.width + column(x);
 const enemyCell = (state, enemy) => cellAt(state, enemy.x + 8, enemy.y + 8);
 
 export function randomCampaignFloor(state) {
-  const {word} = state.assets;
-  for (;;) {
-    const y = state.random(state.height);
-    const x = state.random(state.width);
-    const cell = y * state.width + x;
-    if (state.map[cell] !== '.') continue;
+  const {word} = state.assets, {random, width, height} = state;
+  return pickRandomCell(random, () => random(height) * width + random(width), cell => {
+    if (state.map[cell] !== '.') return false;
     let address = 0x4204;
-    const packed = x | (y << 8);
+    const packed = (cell % width) | (Math.floor(cell / width) << 8);
     while (word(address) !== 0xffff && word(address) !== packed) address += 2;
-    if (word(address) === 0xffff) return cell;
-  }
+    return word(address) === 0xffff;
+  }, width * height);
 }
 
 function frame(assets, pointer, offset = 0) {
@@ -26,6 +25,7 @@ function frame(assets, pointer, offset = 0) {
 }
 
 function spawn(state, type, cell, heading) {
+  if (cell === null) return;
   let slot = state.enemies.findIndex(e => e.status === 'out');
   if (slot < 0) slot = state.enemies.length;
   if (slot >= 15) return;
@@ -306,7 +306,7 @@ function checkBossExitAndContact(state, boss) {
   if (boss.status === 'out' && boss.exitCell === null &&
       state.enemies.every(mob => mob.status !== 'alive') && state.bombs.every(b => !b)) {
     boss.exitCell = randomCampaignFloor(state);
-    state.map[boss.exitCell] = 'u';
+    if (boss.exitCell !== null) state.map[boss.exitCell] = 'u';
   }
   // CS:680F runs before the player's movement, unlike contact with ordinary mobs.
   const player = state.players[0];
@@ -322,6 +322,7 @@ function checkBossExitAndContact(state, boss) {
 // four frames regardless of heading. The second world uses the 07.IMG set.
 function createEggLayer(state) {
   const cell = randomCampaignFloor(state);
+  if (cell === null) throw new RangeError('Na mapě chybí místo pro bosse.');
   return {
     status: 'alive', exitCell: null, segments: [{
       x: (cell % state.width) * 16 + 8, y: Math.floor(cell / state.width) * 16 + 24,

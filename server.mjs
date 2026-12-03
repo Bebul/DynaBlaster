@@ -7,7 +7,7 @@ const types = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.mjs': 
 const files = new Set([
   'index.html', 'style.css', 'app.mjs', 'assets.mjs', 'keyboard.mjs', 'renderer.mjs', 'engine.mjs',
   'original-DOS/DYNA.EXE', 'original-DOS/DEMO.DAT',
-  ...['02','05','15','19'].map(id => 'original-DOS/GFX/' + id + '.IMG')
+  ...['01','02','04','05','06','15','19'].map(id => 'original-DOS/GFX/' + id + '.IMG')
 ]);
 const server = createServer(async (req, res) => {
   const path = req.url.split('?')[0].slice(1) || 'index.html';

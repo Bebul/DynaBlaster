@@ -98,14 +98,16 @@ export async function loadAssets() {
     if (!response.ok) throw new Error('Nelze načíst ' + path);
     return new Uint8Array(await response.arrayBuffer());
   }
-  const [exe, demo, terrain, actors, battleUi, title] = await Promise.all(
-    ['DYNA.EXE', 'DEMO.DAT', 'GFX/05.IMG', 'GFX/02.IMG', 'GFX/15.IMG', 'GFX/19.IMG'].map(bytes)
+  const [exe, demo, terrain, actors, battleUi, title, world, soloActors, monsters] = await Promise.all(
+    ['DYNA.EXE', 'DEMO.DAT', 'GFX/05.IMG', 'GFX/02.IMG', 'GFX/15.IMG', 'GFX/19.IMG',
+     'GFX/06.IMG', 'GFX/01.IMG', 'GFX/04.IMG'].map(bytes)
   );
   const image = unpackImage(exe);
   const view = new DataView(image.buffer, 0x9650);
   return {
     word: offset => view.getUint16(offset, true), byte: offset => view.getUint8(offset), demo,
     terrain: decodeAtlas(terrain), actors: decodeAtlas(actors),
-    battleUi: decodeAtlas(battleUi), title: decodeAtlas(title)
+    battleUi: decodeAtlas(battleUi), title: decodeAtlas(title),
+    world: decodeAtlas(world), soloActors: decodeAtlas(soloActors), monsters: decodeAtlas(monsters)
   };
 }

@@ -11,10 +11,12 @@ test('DOS tile and sprite tables are read from the verified unpacked image', asy
   assert.equal(digest(unpackImage(await read('DYNA.EXE'))), 'c490ac052c11e40c5c1a9d7d5ec4f32eec12a7d513ccb80f2d57cbad725af6de');
 });
 
-test('battle atlases match the pixels emitted by the DOS decoder', async () => {
+test('battle and world one atlases match the pixels emitted by the DOS decoder', async () => {
   for (const [file, height, hash] of [
     ['02', 200, '098e6de66e94ef28'], ['05', 101, 'ab748a68ba2af4eb'],
-    ['15', 200, '67396c121d45f2a1'], ['19', 200, 'c3aadcdcc137d47d']
+    ['15', 200, '67396c121d45f2a1'], ['19', 200, 'c3aadcdcc137d47d'],
+    ['01', 200, '5ae5bb523b5a3dee'], ['04', 200, '33ae5e4fc4f47c22'],
+    ['06', 200, '3c6766c00428a8a6']
   ]) {
     const atlas = decodeAtlas(await read('GFX/' + file + '.IMG'));
     assert.equal(atlas.height, height);

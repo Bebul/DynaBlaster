@@ -5,6 +5,7 @@ import test from 'node:test';
 import {unpackImage} from '../assets.mjs';
 import {createCampaign, stepCampaign} from '../campaign.mjs';
 import {updateWorldOneBoss} from '../campaign-enemies.mjs';
+import {worldTiles} from '../world-renderer.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url));
 const reference = JSON.parse(read('./reference/world1-dos.json'));
@@ -20,6 +21,13 @@ for (const [index, fixture] of reference.stages.entries()) {
   test(`DOS world 1–${stage} matches the map, player and enemies through tick 64`, () => {
     const state = createCampaign(assets, {stage, seed: 0});
     assert.equal(gridHash(state.initialMap), fixture.initial, 'map before border normalization');
+    const terrain = worldTiles(assets);
+    const drawn = [];
+    for (let row = 0; row < state.height; row++) {
+      for (let col = -1; col <= state.width; col++) drawn.push(terrain(state, col, row));
+    }
+    assert.equal(createHash('sha256').update(Buffer.from(drawn)).digest('hex'),
+      fixture.terrain, 'original terrain tile IDs, including both sides and bottom caps');
     for (const [sample, expected] of fixture.steps.entries()) {
       for (let tick = state.tick + 1; tick <= expected[0]; tick++) {
         const direction = tick <= 9 ? 8 : tick <= 16 ? 4 : 0;

@@ -1,18 +1,21 @@
 """Rebuild world1-dos.json with Python 3, Unicorn 2 and Node, from the repo root.
 
 Run: python tests/reference/world1_dos.py
+Verify the seven winning keyboard replays: python tests/reference/world1_dos.py --verify-keyboard
 Only graphics, sound and menu calls are stubbed. All random values, map edits,
 motion, bomb updates, enemy AI and boss transitions below run as original x86.
 """
+import argparse
 import hashlib
 import json
 import struct
 import subprocess
 from pathlib import Path
 
-from unicorn import Uc, UC_ARCH_X86, UC_MODE_16
+from unicorn import Uc, UC_ARCH_X86, UC_MODE_16, UC_HOOK_CODE
 from unicorn.x86_const import (UC_X86_REG_CS, UC_X86_REG_DS, UC_X86_REG_ES,
-                               UC_X86_REG_SS, UC_X86_REG_SP, UC_X86_REG_IP)
+                               UC_X86_REG_SS, UC_X86_REG_SP, UC_X86_REG_IP,
+                               UC_X86_REG_DI, UC_X86_REG_AX)
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGE = subprocess.check_output(["node", "--input-type=module", "-e", """
@@ -52,6 +55,7 @@ class World:
         self.width = self.read(0x26f4)
         self.height = self.read(0x26f6)
         self.initial = self.map_hash()
+        self.terrain = self.terrain_hash()
         self.call(0x57ec)
         self.call(0x548f, 0x54a4)  # includes the pre-game player and enemy update
         self.call(0x550f, 0x5532)
@@ -72,6 +76,21 @@ class World:
     def map_hash(self):
         grid = self.cpu.mem_read(DS + 0x726, self.width * self.height)
         return hashlib.sha256(grid).hexdigest()
+
+    def terrain_hash(self):
+        # Record each CS:0DB1 tile blit, including the two final corner overlays.
+        tiles = {}
+        def capture(cpu, address, size, data):
+            tiles[cpu.reg_read(UC_X86_REG_DI)] = cpu.reg_read(UC_X86_REG_AX)
+        handle = self.cpu.hook_add(UC_HOOK_CODE, capture, begin=0x0db1, end=0x0db1)
+        self.cpu.mem_write(0x0db1, b'\xc3')
+        self.call(0x30bb)
+        self.cpu.hook_del(handle)
+        stride = 0x400 if self.height == 29 else 0x800
+        start = 0x600 if self.height == 29 else 0xc00
+        offsets = [0, *range(2, 2 + 4 * self.width, 4), 2 + 4 * self.width]
+        visible = bytes(tiles[start + y * stride + dx] for y in range(self.height) for dx in offsets)
+        return hashlib.sha256(visible).hexdigest()
 
     def enemies(self):
         slots = range(ENEMY, ENEMY + 15 * 0x24, 0x24)
@@ -104,7 +123,7 @@ def collect():
     stages = []
     for stage in range(1, 9):
         world = World(stage)
-        record = {"initial": world.initial, "steps": [world.snapshot()]}
+        record = {"initial": world.initial, "terrain": world.terrain, "steps": [world.snapshot()]}
         if stage == 8:
             record["worm"] = [world.worms()]
         for tick in range(1, 65):
@@ -171,6 +190,36 @@ def collect():
     return {"stages": stages, "death": history, "doorCompleteTick": door.tick, "bossHits": trace}
 
 
+def verify_keyboard():
+    reference = Path(__file__).with_name("world1-keyboard.json")
+    for record in json.loads(reference.read_text(encoding="utf-8")):
+        world = World(record["stage"], record["seed"])
+        frame_hash = hashlib.sha256()
+        entered = None
+        for mask, count in record["runs"]:
+            for _ in range(count):
+                world.step(mask)
+                enemies = world.enemies()
+                frame_hash.update(struct.pack("<4H", world.read(PLAYER), world.read(PLAYER + 2),
+                                              world.read(0x3a50), len(enemies)))
+                grid = bytes(world.cpu.mem_read(DS + 0x726, world.width * world.height))
+                frame_hash.update(grid)
+                for enemy in enemies:
+                    frame_hash.update(struct.pack("<3H", *enemy))
+                if entered is None and world.read(PLAYER + 10) == 0xffff:
+                    entered = world.tick
+        assert world.read(0x4f7c) == 2, record["stage"]
+        result = (entered, world.tick, world.read(0x3a50), grid.index(b'u'), frame_hash.hexdigest())
+        expected = tuple(record[key] for key in ["entered", "cleared", "score", "door", "frameHash"])
+        assert result == expected, (record["stage"], result, expected)
+        print(f"1-{record['stage']} matched {world.tick} frames")
+
+
 if __name__ == "__main__":
-    output = Path(__file__).with_name("world1-dos.json")
-    output.write_text(json.dumps(collect(), separators=(",", ":")) + "\n", encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify-keyboard", action="store_true")
+    if parser.parse_args().verify_keyboard:
+        verify_keyboard()
+    else:
+        output = Path(__file__).with_name("world1-dos.json")
+        output.write_text(json.dumps(collect(), separators=(",", ":")) + "\n", encoding="utf-8")

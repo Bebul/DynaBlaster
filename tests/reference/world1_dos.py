@@ -31,7 +31,7 @@ BOSS = 0x72a4
 
 
 class World:
-    def __init__(self, stage, seed=0):
+    def __init__(self, stage, seed=0, world=1):
         self.cpu = Uc(UC_ARCH_X86, UC_MODE_16)
         self.cpu.mem_map(0, 0x100000)
         self.cpu.mem_write(0, IMAGE)
@@ -40,11 +40,12 @@ class World:
             self.cpu.reg_write(reg, value)
         # Background, sprite and text drawing, DAC I/O, music and SFX.
         for address in [0x402a, 0x86a, 0x89b, 0x8b2, 0x9e6, 0x4c7, 0x6dd1,
-                        0x6d40, 0x583c, 0xc04, 0x6cbb, 0x118b, 0x1204, 0x58f8]:
+                        0x6d40, 0x583c, 0xc04, 0x6cbb, 0x118b, 0x1204,
+                        0x58f8, 0x2285, 0x503]:
             self.cpu.mem_write(address, b'\xc3')
-        self.write(0x4f88, 1)
+        self.write(0x4f88, world)
         self.write(0x4f8a, stage)
-        self.write(0x4f78, self.read(self.read(0x4fbe) + 2 + 2 * stage))
+        self.write(0x4f78, self.read(self.read(0x4fbc + 2 * world) + 2 + 2 * stage))
         self.write(0x37cc, seed)
         self.write(PLAYER + 0xc, 1)
         self.write(PLAYER + 0x12, 1)
@@ -65,7 +66,7 @@ class World:
         self.tick = 0
 
     def advance(self):
-        assert self.read(0x4f7c) == 2 and self.read(0x4f8a) < 8
+        assert self.read(0x4f7c) == 2 and (self.read(0x4f88), self.read(0x4f8a)) != (8, 8)
         # CS:5657 dispatches the result, CS:56C1 advances the stage, and
         # CS:53AF saves equipment and selects the record. Skip the stage card.
         self.call(0x564e, 0x53de)

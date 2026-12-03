@@ -54,13 +54,15 @@ function blockRules({word}) {
 
 function startStage(state, stage, equipment) {
   const layout = campaignLayout(state.assets, stage, state.random);
+  // CS:53F0 restores the spawn position but keeps the low bytes at +04/+06.
+  const {remainderX = 0, remainderY = 0} = state.players?.[0] ?? {};
   const common = makeState(layout.map, [0], 1, state.random, 0);
   Object.assign(state, common, layout, {
     mode: 'campaign', secondsRemaining: 240, clockTicks: 0, cameraY: 0,
     exitSprites: [], boss: null, hasKilledEnemy: stage === 8, idleTicks: 0xca8,
     checkpoint: {...equipment}, timeout: false, exitReady: false,
   });
-  Object.assign(state.players[0], equipment, {remainderX: 0, remainderY: 0});
+  Object.assign(state.players[0], equipment, {remainderX, remainderY});
   initCampaignEnemies(state, layout.groups);
   return state;
 }

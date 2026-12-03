@@ -133,3 +133,19 @@ test('the 0:00 penalty replaces ordinary enemies but kills the player in stage e
     else assert.deepEqual(game.enemies.map(e => e.type), Array(8).fill(8));
   }
 });
+
+test('retry and stage changes retain the DOS fractional movement on each axis', () => {
+  for (const transition of ['stageClear', 'lifeLost', 'continue']) {
+    const game = createCampaign(assets);
+    stepCampaign(game, 8);
+    stepCampaign(game, 2);
+    stepCampaign(game, 2);
+    stepCampaign(game, 2);
+    game.status = transition;
+    advanceCampaign(game);
+    const p = game.players[0];
+    assert.deepEqual([p.x, p.y, p.remainderX, p.remainderY], [32, 48, 64, 192]);
+    stepCampaign(game, 2);
+    assert.deepEqual([p.x, p.y, p.remainderX, p.remainderY], [32, 51, 64, 0]);
+  }
+});

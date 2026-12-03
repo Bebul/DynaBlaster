@@ -258,6 +258,16 @@ Na kroku 1 288 vrátí CS:03B2 v DX hodnotu FFFF, DS:000A je 18 a DS:000E je 2. 
 
 **Co porovnat při vizuálním review.** Časování a rozměr výřezu vycházejí z obsluhy přerušení a registrů VGA. Celá hra zde nebyla odehrána v DOSBoxu. Porovnání snímků z živého běhu má smysl hlavně při jízdě vodorovnou a svislou mapou, ve fázi prolínání palet, při překryvu hráče plamenem a v závěrečných animacích bossů. U bossů dokument popisuje inicializaci a podmínky dokončení; jednotlivé vzorce útoku zůstávají v rutinách vybraných z CS:5E9B.
 
+## Druhý svět v portu pro Canvas
+
+Po vstupu do východu 1–8 vede původní rozcestník CS:56CF přes CS:5338 do 2–1. Paměť se skóre, životy, počtem pokračování, kapacitou, dosahem, rychlostí, zlomky pohybu a stavem generátoru náhodných čísel přetrvá. CS:5364 vynuluje slovo schopností. Při ověřeném průchodu se seedem 0 se do 2–1 přenesou dvě bomby, dosah jedné dlaždice, rychlost 0x240 a skóre 35 800. Samostatné spuštění 2–1 z hesla používá výbavu uloženou v hesle a začne novou hru.
+
+CS:2285 načte atlas 18.IMG pro mapu mezi světy. Přes CS:2371 nakreslí animovanou značku druhého světa na (50, 110). Po nejvýše 108 ticích přijde karta etapy. Pro druhý svět tabulka DS:4FE2 vybírá zdroj 10, tedy 07.IMG. Kreslí se z něj i čtyři základní snímky bosse. Etapy 2–1 a 2–2 jsou krátké, 2–3, 2–4 a 2–7 svislé. Zbývající tři etapy mají vodorovnou mapu 31 × 13 polí na stránce široké 512 pixelů.
+
+Na vodorovné mapě CS:111F omezí hráčovo X na 128…384. Rozdíl oproti 128 určuje posuv celého herního pole včetně postav, výbuchů a dveří. CS:118B zapíše do počátku stránky celé čtveřice pixelů. CS:1204 zapíše nižší dva bity posunu do VGA registru 13h. Při dodané konfiguraci odpovídají fázím 0, 1, 2, 3 hodnoty registru 0, 2, 4, 6. CS:0C04 vyrovná posuv horních 24 řádků s ukazateli. Pro Canvas stačí posunout herní vrstvu o celý logický počet pixelů a HUD vykreslit na pevné pozici. Pravý okraj dlouhé mapy začíná na X = 504. [Výstupní registry DOSu a srovnávací test](tests/world2-dos.test.mjs) · [Pixelové srovnání v prohlížeči](tests/reference/check-world2-canvas.cjs)
+
+Boss 2–8 je jeden pohyblivý objekt s počátečním zdravím 30. Při průchodu středem políčka může založit vejce typu 12, pokud v aréně žije méně než osm běžných nepřátel. Vejce má počáteční směr −72 a začne se pohybovat při 73. zpracování. Každý krok, kdy je boss v plameni, odečte bod. Zásah s výsledkem −1 spustí jeho zánik a přidá 20 000 zobrazených bodů. Východ může vzniknout až po odstranění zvláštního objektu, vyřazení běžných nepřátel včetně potomků a uvolnění všech slotů bomb. Při souvislém průchodu z 1–1 boss podlehne v kroku 752 poslední etapy, dveře se objeví v kroku 1 358 a úspěch nastane v kroku 1 551. [Referenční průchod druhým světem](tests/reference/world2-continuous.json)
+
 ## Reprodukce disassemblace z dodaného EXE
 
 Tento skript pro Python 3 rozbalí datový proud přímo ze souboru bez spuštění DOSové aplikace. Spusťte ho z kořene projektu a jako první argument mu dejte cestu pro pracovní surový obraz. Zachovává v něm segmenty relativně k nule. Získaný obraz otevřete jako x86 real mode, little-endian, základ 0. Například `ndisasm -b 16 -e 0x41e0 -o 0x41e0 image.bin` začne přímo u pokládání bomby. V Ghidře odpovídá jazyk `x86:LE:16:Real Mode`. První instrukce obrazu mají být `mov ax,0x965`, `mov ds,ax`, `jmp 0x0008`.

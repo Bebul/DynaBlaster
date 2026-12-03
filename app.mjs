@@ -18,9 +18,9 @@ const keys = createKeyboard(solo);
 const interval = 1000 * 65536 / 1193182; // BIOS INT 1Ch.
 byId(solo ? 'solo-link' : 'battle-link').setAttribute('aria-current', 'page');
 if (solo) {
-  document.title = 'Dyna Blaster · První svět';
+  document.title = 'Dyna Blaster · Kampaň';
   byId('subtitle').textContent = 'Kampaň pro jednoho hráče';
-  canvas.setAttribute('aria-label', 'Bludiště prvního světa');
+  canvas.setAttribute('aria-label', 'Herní plocha kampaně');
   document.querySelectorAll('.battle-only').forEach(el => { el.hidden = true; });
   document.querySelectorAll('.solo-only').forEach(el => { el.hidden = false; });
   document.querySelector('footer span').textContent = 'Znič nepřátele, odkryj východ pod cihlou a vstup do něj. V poslední etapě tě čeká boss.';
@@ -80,10 +80,11 @@ function setup(assets) {
     elapsed = 0;
     if (phase !== 'playing') silence();
     if (solo) {
-      const stage = 'Etapa 1–' + state.stage;
+      const stage = 'Etapa ' + state.world + '–' + state.stage;
       const boss = state.stage === 8;
       const [status, action] = {
         ready: ['První svět', 'Začít kampaň'],
+        worldIntro: ['Druhý svět', 'Přeskočit mapu'],
         stageIntro: [stage, 'Přeskočit úvod'],
         playing: [boss ? 'Souboj s bossem' : stage, 'Pozastavit'],
         paused: ['Pauza', 'Pokračovat'],
@@ -91,22 +92,24 @@ function setup(assets) {
         stageClear: [stage + ' dokončena', 'Další etapa'],
         continue: ['Životy vyčerpány', 'Pokračovat (' + state.continues + ')'],
         gameOver: ['Konec hry', 'Nová kampaň'],
-        worldClear: ['První svět dokončen', 'Nová kampaň'],
+        worldClear: state.world === 1 ? ['První svět dokončen', 'Pokračovat do druhého světa'] :
+          ['Druhý svět dokončen', 'Nová kampaň'],
       }[phase];
       byId('mode').textContent = 'Kampaň';
       byId('round').textContent = stage;
       byId('status').textContent = status;
       play.textContent = action;
       play.hidden = phase === 'playing' && boss;
-      byId('pause-hint').hidden = play.hidden || phase === 'stageIntro';
+      byId('pause-hint').hidden = play.hidden || phase === 'stageIntro' || phase === 'worldIntro';
       play.disabled = false;
       sound.disabled = false;
       byId('password-form').hidden = phase !== 'ready';
       const checkpoint = byId('checkpoint');
       checkpoint.hidden = phase !== 'continue' && phase !== 'gameOver';
       if (!checkpoint.hidden) checkpoint.textContent = 'Heslo pro návrat do etapy: ' +
-        encodePassword(assets, state.stage, state.checkpoint, state.random(2), state.random(8)).toUpperCase();
-      if (phase === 'stageIntro') renderer.stageCard(state.stage);
+        encodePassword(assets, state.stage, state.checkpoint, state.random(2), state.random(8), state.world).toUpperCase();
+      if (phase === 'worldIntro') renderer.worldCard(state.world, 0);
+      else if (phase === 'stageIntro') renderer.stageCard(state.stage, state.world);
       else renderer.render(state);
       return;
     }
@@ -152,11 +155,13 @@ function setup(assets) {
     activateAudio();
     if (phase === 'playing') {
       if (!solo || state.stage !== 8) setPhase('paused');
-    } else if (solo && (phase === 'paused' || phase === 'stageIntro')) setPhase('playing');
+    } else if (phase === 'worldIntro') setPhase('stageIntro');
+    else if (solo && (phase === 'paused' || phase === 'stageIntro')) setPhase('playing');
     else if (solo) {
-      if (phase === 'worldClear' || phase === 'gameOver') menu();
+      const nextWorld = phase === 'worldClear' && state.world === 1;
+      if ((phase === 'worldClear' && !nextWorld) || phase === 'gameOver') menu();
       else if (phase !== 'ready') advanceCampaign(state);
-      setPhase('stageIntro');
+      setPhase(nextWorld ? 'worldIntro' : 'stageIntro');
     }
     else {
       if (phase === 'matchOver' || (replay && phase === 'roundOver')) menu();
@@ -172,12 +177,12 @@ function setup(assets) {
     if (!solo || phase !== 'ready') return;
     const options = decodePassword(assets, byId('password').value);
     if (!options) {
-      byId('password-feedback').textContent = 'Zadej platné osmipísmenné heslo z prvního světa.';
+      byId('password-feedback').textContent = 'Zadej platné osmipísmenné heslo z prvního nebo druhého světa.';
       return;
     }
     activateAudio();
     startSolo(options);
-    setPhase('stageIntro');
+    setPhase(state.world === 2 && state.stage === 1 ? 'worldIntro' : 'stageIntro');
     focusGame();
   });
   variant.addEventListener('change', () => { if (phase === 'ready') menu(); });
@@ -208,6 +213,7 @@ function setup(assets) {
     if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return;
     if (event.target.closest?.('button, a') && (code === 'Enter' || code === 'Space')) return;
     if (!event.repeat) {
+      if (phase === 'worldIntro' && keys.handles(code)) { event.preventDefault(); primary(); return; }
       if (code === 'Escape' && phase !== 'ready') { event.preventDefault(); menu(); focusGame(); return; }
       if ((code === 'KeyP' && (phase === 'playing' || phase === 'paused')) ||
           (code === 'Enter' && phase !== 'playing')) { event.preventDefault(); primary(); return; }
@@ -226,10 +232,14 @@ function setup(assets) {
   window.addEventListener('blur', suspend);
   document.addEventListener('visibilitychange', () => { if (document.hidden) suspend(); });
   function frame(now) {
-    if (phase === 'stageIntro') {
+    if (phase === 'stageIntro' || phase === 'worldIntro') {
+      const lastTick = Math.floor(elapsed / interval);
       if (previous) elapsed += Math.min(now - previous, 250);
       previous = now;
-      if (elapsed >= 18 * interval) setPhase('playing');
+      const tick = Math.floor(elapsed / interval);
+      if (phase === 'stageIntro' && tick >= 18) setPhase('playing');
+      else if (phase === 'worldIntro' && tick >= 108) setPhase('stageIntro');
+      else if (phase === 'worldIntro' && tick !== lastTick) renderer.worldCard(state.world, tick);
     } else if (phase === 'playing') {
       if (previous) elapsed += Math.min(now - previous, 250);
       previous = now;

@@ -2,9 +2,10 @@ import { createPainter } from './renderer.mjs';
 
 // CS:30BB, 312E and 317E. The decorated border survives the conversion to
 // solid collision cells; different tiles cap its two bottom corners.
-export function worldTiles(assets) {
+export function worldTiles(assets, world = 1) {
   const {word, byte} = assets;
-  const letters = word(0x2720), ids = word(0x2722);
+  const table = 0x271c + 4 * world;
+  const letters = word(table), ids = word(table + 2);
   const tiles = new Map();
   for (let i = 0; byte(letters + i) !== 255; i++) {
     tiles.set(String.fromCharCode(byte(letters + i)), word(ids + i * 2));
@@ -23,13 +24,13 @@ export function worldTiles(assets) {
   };
 }
 
-export function createWorldRenderer(canvas, assets) {
+function createStageRenderer(canvas, assets, world, atlas) {
   const {ctx, usePalette, draw, descriptor, tile} = createPainter(canvas, assets, new Map([
-    [0x1463, {base:0, atlas:assets.world}],
+    [0x1463, {base:0, atlas}],
     [0x3170, {base:8, atlas:assets.monsters}],
     [0x4110, {base:8, atlas:assets.soloActors}],
   ]));
-  const terrain = worldTiles(assets);
+  const terrain = worldTiles(assets, world);
   const palettes = new Map();
   function colors(state) {
     const cycle = state.tick < 5 ? -1 : (Math.floor(state.tick / 5) - 1) & 1;
@@ -37,7 +38,7 @@ export function createWorldRenderer(canvas, assets) {
     const flash = clear && (state.tick & 4) ? 1 : 0;
     const key = state.tick === 0 ? 'initial' : cycle + '/' + flash;
     if (!palettes.has(key)) {
-      const palette = assets.world.palette.slice();
+      const palette = atlas.palette.slice();
       const dac = (index, addr) => {
         for (let c = 0; c < 3; c++) palette[index * 3 + c] = assets.byte(addr + c) << 2;
       };
@@ -59,33 +60,33 @@ export function createWorldRenderer(canvas, assets) {
   }
   function stageCard(stage) {
     // CS:23A9. The original card occupies a single 256-pixel VGA page.
-    const palette = assets.world.palette;
+    const palette = atlas.palette;
     usePalette('stage-card', palette);
     const rgb = palette.slice(0x61 * 3, 0x61 * 3 + 3).map(v => Math.round((v >> 2) * 255 / 63));
     ctx.fillStyle = 'rgb(' + rgb.join(',') + ')';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     tile(0xac, 60, 100);
-    tile(0xae, 140, 100);
+    tile(0xad + world, 140, 100);
     tile(0xad + stage, 156, 100);
   }
   function portrait(canvas) {
-    usePalette('initial', assets.world.palette);
+    usePalette('initial', atlas.palette);
     descriptor(canvas.getContext('2d'), 0x180c, 0, 0, true);
   }
   function render(state) {
     const clear = colors(state);
-    const {width, height, cameraY} = state;
+    const {width, height, cameraX, cameraY} = state;
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 24, 256, 208);
     ctx.clip();
-    ctx.translate(0, -cameraY);
+    ctx.translate(-cameraX, -cameraY);
     const top = Math.floor(cameraY / 16);
     for (let row = top; row < Math.min(height, top + 14); row++) {
       const y = 24 + row * 16;
       tile(terrain(state, -1, row), 0, y);
       for (let col = 0; col < width; col++) tile(terrain(state, col, row), 8 + col * 16, y);
-      tile(terrain(state, width, row), 248, y);
+      tile(terrain(state, width, row), 8 + width * 16, y);
     }
     for (const {col, row, tileId} of state.tiles) {
       const id = tileId === 0 || tileId === 0x69 ? terrain(state, col, row) : tileId;
@@ -121,4 +122,38 @@ export function createWorldRenderer(canvas, assets) {
     digits(state.lives, 152);
   }
   return {render, stageCard, portrait};
+}
+
+export function createWorldRenderer(canvas, assets) {
+  const stages = new Map([
+    [1, createStageRenderer(canvas, assets, 1, assets.world)],
+    [2, createStageRenderer(canvas, assets, 2, assets.secondWorld)],
+  ]);
+  const map = createPainter(canvas, assets, new Map([[0x1463, {base: 0, atlas: assets.worldMap}]]));
+  const mapPalettes = [assets.worldMap.palette];
+  for (const address of [0x32be, 0x32c1]) {
+    const palette = assets.worldMap.palette.slice();
+    for (let c = 0; c < 3; c++) palette[0x20 * 3 + c] = assets.byte(address + c) << 2;
+    mapPalettes.push(palette);
+  }
+  // CS:2285 and 2371. The map uses its own atlas and palette. DI counts
+  // groups of four pixels in a 128-byte row, including the hidden half-page.
+  function worldCard(world, tick) {
+    const blink = tick < 2 ? 0 : 1 + ((Math.floor(tick / 2) - 1) & 1);
+    map.usePalette(blink, mapPalettes[blink]);
+    map.ctx.fillStyle = '#000';
+    map.ctx.fillRect(0, 0, canvas.width, canvas.height);
+    map.tile(0xb7, 0, 30);
+    map.tile(0xb8, 84, 200);
+    map.tile(0xb8 + world, 152, 201);
+    const marker = 0x326b + ((tick * 4) & 0x18);
+    const position = 0x328b + world * 4;
+    map.descriptor(map.ctx, marker, assets.word(position), assets.word(position + 2), true);
+  }
+  return {
+    render: state => stages.get(state.world).render(state),
+    stageCard: (stage, world) => stages.get(world).stageCard(stage),
+    portrait: target => stages.get(1).portrait(target),
+    worldCard,
+  };
 }

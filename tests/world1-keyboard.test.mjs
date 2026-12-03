@@ -21,10 +21,12 @@ for (const replay of records) {
   test(`keyboard playthrough of 1–${replay.stage} matches DOS through the exit`, () => {
     const state = createCampaign(assets, replay);
     const hash = createHash('sha256');
+    const scroll = createHash('sha256');
     let entered;
     for (const [mask, count] of replay.runs) {
       for (let i = 0; i < count; i++) {
         stepCampaign(state, mask);
+        hashWords(scroll, [state.cameraY]);
         const player = state.players[0];
         if (player.status === 'exiting') entered ??= state.tick;
         const alive = state.enemies.filter(e => e.status === 'alive');
@@ -39,5 +41,6 @@ for (const replay of records) {
     assert.equal(state.map.indexOf('u'), replay.door);
     assert.equal(state.score, replay.score);
     assert.equal(hash.digest('hex'), replay.frameHash);
+    if (replay.cameraHash) assert.equal(scroll.digest('hex'), replay.cameraHash);
   });
 }

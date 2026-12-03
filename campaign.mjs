@@ -3,10 +3,12 @@ import {
   campaignEnemyContact, initCampaignEnemies, randomCampaignFloor, spawnCampaignEnemy, updateCampaignEnemies,
 } from './campaign-enemies.mjs';
 
+const LAST_WORLD = 3;
+
 // CS:5462 copies the whole 440-byte template before CS:32BD draws positions.
 // The random moduli include the right/bottom endpoints, even on shorter maps.
 export function campaignLayout(assets, stage, random, world = 1) {
-  if (world !== 1 && world !== 2) throw new RangeError('Neznámý svět.');
+  if (!Number.isInteger(world) || world < 1 || world > LAST_WORLD) throw new RangeError('Neznámý svět.');
   if (!Number.isInteger(stage) || stage < 1 || stage > 8) throw new RangeError('Neznámá etapa.');
   const {word, byte} = assets;
   const worldRecord = word(0x4fbc + 2 * world);
@@ -205,11 +207,11 @@ export function stepCampaign(state, mask = 0) {
 }
 
 export function advanceCampaign(state) {
-  const nextWorld = state.status === 'worldClear' && state.world === 1;
+  const nextWorld = state.status === 'worldClear' && state.world < LAST_WORLD;
   if (state.status === 'stageClear' || nextWorld) {
     const {capacity, range, speed, abilities} = state.players[0];
     // CS:5364 clears the ability word when loading a new world's graphics.
-    if (nextWorld) return startStage(state, 1, {capacity, range, speed, abilities: 0}, 2);
+    if (nextWorld) return startStage(state, 1, {capacity, range, speed, abilities: 0}, state.world + 1);
     return startStage(state, state.stage + 1, {capacity, range, speed, abilities: abilities & ~8});
   }
   if (state.status === 'continue') {

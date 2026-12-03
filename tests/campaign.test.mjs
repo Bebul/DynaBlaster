@@ -193,17 +193,26 @@ test('fire protection from 2–2 prevents flame damage and still permits enemy c
   assert.equal(game.players[0].status, 'dying');
 });
 
-test('world changes retain lives, score and permanent equipment and clear the ability mask at CS:5364', () => {
-  const game = createCampaign(assets, {stage: 8, equipment: {capacity: 3, range: 4, speed: 0x3c0}});
-  const random = game.random;
-  Object.assign(game.players[0], {abilities: 15, remainderX: 64, remainderY: 192});
-  Object.assign(game, {status: 'worldClear', score: 123, highScore: 200, lives: 1, continues: 2});
-  stepCampaign(game, 16);
-  assert.deepEqual([game.world, game.stage, game.status], [1, 8, 'worldClear']);
+for (const world of [1, 2]) {
+  test(`world ${world} success retains lives, score and permanent equipment and clears the ability mask at CS:5364`, () => {
+    const game = createCampaign(assets, {world, stage: 8, equipment: {capacity: 3, range: 4, speed: 0x3c0}});
+    const random = game.random;
+    Object.assign(game.players[0], {abilities: 15, remainderX: 64, remainderY: 192});
+    Object.assign(game, {status: 'worldClear', score: 123, highScore: 200, lives: 1, continues: 2});
+    stepCampaign(game, 16);
+    assert.deepEqual([game.world, game.stage, game.status], [world, 8, 'worldClear']);
+    advanceCampaign(game);
+    assert.deepEqual([game.world, game.stage, game.status], [world + 1, 1, 'playing']);
+    assert.equal(game.random, random);
+    assert.deepEqual(game.checkpoint, {capacity: 3, range: 4, speed: 0x3c0, abilities: 0});
+    assert.deepEqual([game.score, game.highScore, game.lives, game.continues], [123, 200, 1, 2]);
+    assert.deepEqual([game.players[0].remainderX, game.players[0].remainderY], [64, 192]);
+  });
+}
+
+test('third-world completion stays available until the UI leaves the campaign', () => {
+  const game = createCampaign(assets, {world: 3, stage: 8});
+  game.status = 'worldClear';
   advanceCampaign(game);
-  assert.deepEqual([game.world, game.stage, game.status], [2, 1, 'playing']);
-  assert.equal(game.random, random);
-  assert.deepEqual(game.checkpoint, {capacity: 3, range: 4, speed: 0x3c0, abilities: 0});
-  assert.deepEqual([game.score, game.highScore, game.lives, game.continues], [123, 200, 1, 2]);
-  assert.deepEqual([game.players[0].remainderX, game.players[0].remainderY], [64, 192]);
+  assert.deepEqual([game.world, game.stage, game.status], [3, 8, 'worldClear']);
 });

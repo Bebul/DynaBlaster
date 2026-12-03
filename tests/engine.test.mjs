@@ -26,6 +26,32 @@ test("DEMO.DAT supplies the original layout and independent masks for four bombe
   assert.equal(state.players.length, 4);
 });
 
+test("DOS item burnout clears the map independently of a newly planted bomb", () => {
+  const state = createBattle();
+  state.enemies.length = 0;
+  const [player, opponent] = state.players;
+  const cell = 15 + 3;
+  state.map.splice(16, 4, ".", ".", "a", ".");
+  opponent.x = 32;
+  opponent.y = 48;
+  stepBattle(state, [0, 16]); // Arm a bomb two squares to the left of the item.
+  opponent.x = 224;
+  opponent.y = 208;
+  player.x = 64;
+  state.bombs[0].timer = 0;
+  stepBattle(state, [16, 0]); // Reach the exposed item as it starts burning.
+  assert.equal(player.capacity, 2);
+  assert.equal(state.burningItems.length, 1);
+  stepBattle(state, [16, 0]);
+  assert.equal(state.map[cell], "+");
+  for (let i = 3; i <= 14; i++) stepBattle(state);
+  assert.equal(state.map[cell], ".");
+  assert.equal(state.bombs[1].timer, 162);
+  stepBattle(state, [16, 0]);
+  assert.deepEqual(state.bombs.slice(0, 2).map(bomb => [bomb.cell, bomb.timer]),
+    [[cell, 210], [cell, 158]]);
+});
+
 test("normal two-player Battle matches DOS map generation and enemy AI with seed zero", () => {
   const state = createBattle({seed: 0});
   const hash = createHash("sha256").update(state.map.join("")).digest("hex");

@@ -349,6 +349,8 @@ function updateBlocks(state) {
   });
   state.burningItems = state.burningItems.filter(item => {
     if (++item.age < 14) return true;
+    // CS:449C restores the floor even if a player already collected the item
+    // and planted a bomb here. The bomb slot keeps its own fuse.
     state.map[item.cell] = ".";
     return false;
   });

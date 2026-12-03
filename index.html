@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141714">
+  <title>Dyna Blaster · Battle</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div class="wordmark"><h1>Dyna Blaster</h1><p>Battle pro dva hráče</p></div>
+      <canvas id="castle" width="256" height="132" aria-hidden="true"></canvas>
+    </header>
+    <section class="cabinet" aria-label="Herní konzole">
+      <div class="screen-column">
+        <div class="screen-label"><span id="mode">Battle</span><span id="round">Kolo 1</span></div>
+        <div class="bezel"><canvas id="game" width="256" height="232" tabindex="0" aria-label="Herní plocha pro dva hráče" aria-describedby="controls">Pro hru je potřeba prohlížeč s podporou Canvas.</canvas></div>
+      </div>
+      <aside>
+        <div class="actions">
+          <h2 id="status" role="status">Načítání hry…</h2>
+          <button type="button" class="primary" id="play" disabled>Hrát zápas</button>
+          <div class="buttons">
+            <button type="button" id="demo" disabled>Přehrát demo</button>
+            <button type="button" id="sound" aria-pressed="true" disabled>Zvuk zapnut</button>
+          </div>
+        </div>
+        <section id="controls" aria-label="Ovládání hráčů">
+          <h2>Ovládání</h2>
+          <div class="player">
+            <canvas id="portrait1" width="20" height="22" aria-hidden="true"></canvas>
+            <div><h3>Hráč 1</h3>
+              <p><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> <span>pohyb</span></p>
+              <p><kbd>Insert</kbd> <span>bomba</span></p>
+            </div>
+          </div>
+          <div class="player">
+            <canvas id="portrait2" width="20" height="22" aria-hidden="true"></canvas>
+            <div><h3>Hráč 2</h3>
+              <p><kbd>Q</kbd><kbd>A</kbd><kbd id="key-left" title="Klávesa mezi levým Shiftem a X">Z/Y</kbd><kbd>X</kbd> <span>↑ ↓ ← →</span></p>
+              <p><kbd>Mezerník</kbd> <span>bomba</span></p>
+            </div>
+          </div>
+          <p class="meta"><kbd>P</kbd> pauza <i>·</i> <kbd>Esc</kbd> zpět</p>
+        </section>
+        <div class="settings">
+          <label for="variant">Režim</label>
+          <select id="variant"><option value="0">Normální</option><option value="1">S lebkami</option></select>
+          <label for="target">Výhry k vítězství</label>
+          <select id="target"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
+        </div>
+      </aside>
+    </section>
+    <footer><span>Polož bombu, ukryj se před plamenem a přežij soupeře.</span></footer>
+  </main>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname } from 'node:path';
+
+const port = Number(process.env.PORT ?? 8080);
+const types = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.mjs': 'text/javascript'};
+const files = new Set([
+  'index.html', 'style.css', 'app.mjs', 'assets.mjs', 'keyboard.mjs', 'renderer.mjs', 'engine.mjs',
+  'original-DOS/DYNA.EXE', 'original-DOS/DEMO.DAT',
+  ...['02','05','15','19'].map(id => 'original-DOS/GFX/' + id + '.IMG')
+]);
+const server = createServer(async (req, res) => {
+  const path = req.url.split('?')[0].slice(1) || 'index.html';
+  if (!files.has(path) || !['GET','HEAD'].includes(req.method)) { res.writeHead(404).end(); return; }
+  try {
+    const data = await readFile(new URL(path, import.meta.url));
+    res.writeHead(200, {'Content-Type': types[extname(path)] ?? 'application/octet-stream', 'Content-Length': data.length});
+    res.end(req.method === 'HEAD' ? undefined : data);
+  } catch { res.writeHead(404).end(); }
+});
+server.on('error', error => { console.error(error.message); process.exitCode = 1; });
+server.listen(port, '127.0.0.1', () => console.log('Dyna Blaster: http://127.0.0.1:' + server.address().port));

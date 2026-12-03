@@ -1,0 +1,179 @@
+import { loadAssets } from './assets.mjs';
+import { createBattle, createDemo, stepBattle } from './engine.mjs';
+import { createKeyboard } from './keyboard.mjs';
+import { createRenderer, drawCastle } from './renderer.mjs';
+
+const byId = id => document.getElementById(id);
+const canvas = byId('game');
+const play = byId('play');
+const demo = byId('demo');
+const sound = byId('sound');
+const target = byId('target');
+const variant = byId('variant');
+const keys = createKeyboard();
+const interval = 1000 * 65536 / 1193182; // BIOS INT 1Ch.
+
+function setup(assets) {
+  const renderer = createRenderer(canvas, assets);
+  renderer.portrait(byId('portrait1'), 0);
+  renderer.portrait(byId('portrait2'), 1);
+  drawCastle(byId('castle'), assets.title);
+  let state, phase, replay, round, previous = 0, elapsed = 0;
+  let audio, enabled = true, voice;
+
+  function activateAudio() {
+    if (!enabled) return;
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) return;
+    try {
+      audio ??= new Audio();
+      if (audio.state === 'suspended') audio.resume().catch(() => {});
+    } catch { /* The game also runs on browsers without an audio output. */ }
+  }
+  function silence() {
+    if (voice) { try { voice.stop(); } catch {} voice = null; }
+  }
+  function effect(events) {
+    if (!enabled || audio?.state !== 'running') return;
+    const address = events.includes('death') ? 0x7068 : events.includes('blast') ? 0x708e :
+      events.includes('pickup') ? 0x707e : 0;
+    if (!address) return;
+    silence();
+    const oscillator = audio.createOscillator(), gain = audio.createGain();
+    oscillator.type = 'square';
+    gain.gain.value = 0.045;
+    oscillator.connect(gain).connect(audio.destination);
+    let time = audio.currentTime;
+    for (let cursor = address, divisor; (divisor = assets.word(cursor)); cursor += 2) {
+      oscillator.frequency.setValueAtTime(1193182 / divisor, time);
+      time += interval / 1000;
+    }
+    oscillator.start();
+    oscillator.stop(time);
+    oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+    voice = oscillator;
+  }
+
+  function fresh(scores) {
+    const [seed] = crypto.getRandomValues(new Uint8Array(1));
+    return createBattle({seed, variant: Number(variant.value), winsToMatch: Number(target.value), scores});
+  }
+  function setPhase(next) {
+    phase = next;
+    keys.clear();
+    previous = 0;
+    elapsed = 0;
+    if (phase !== 'playing') silence();
+    let status, action;
+    switch (phase) {
+      case 'ready': status = 'Připraveno ke hře'; action = 'Hrát zápas'; break;
+      case 'playing': status = replay ? 'Přehrávání dema' : 'Zápas probíhá'; action = 'Pozastavit'; break;
+      case 'paused': status = 'Pauza'; action = 'Pokračovat'; break;
+      default:
+        status = state.winner === null ? 'Remíza' :
+          'Hráč ' + (state.winner + 1) + (replay || phase === 'matchOver' ? ' vyhrál zápas' : ' vyhrál kolo');
+        action = replay || phase === 'matchOver' ? 'Nový zápas' : 'Další kolo';
+    }
+    byId('status').textContent = status;
+    byId('mode').textContent = replay ? 'Demo · DOS' : 'Battle';
+    byId('round').textContent = replay ? '4 hráči' : 'Kolo ' + round;
+    play.textContent = action;
+    play.disabled = false;
+    demo.textContent = replay ? 'Zpět do hry' : 'Přehrát demo';
+    demo.disabled = !replay && !['ready','matchOver'].includes(phase);
+    sound.disabled = false;
+    target.disabled = replay || !['ready','matchOver'].includes(phase);
+    variant.disabled = target.disabled;
+    renderer.render(state);
+  }
+  function menu() {
+    replay = false;
+    round = 1;
+    state = fresh([0, 0]);
+    setPhase('ready');
+  }
+  function focusGame() { canvas.focus({preventScroll: true}); }
+  function primary() {
+    activateAudio();
+    if (phase === 'playing') setPhase('paused');
+    else {
+      if (phase === 'matchOver' || (replay && phase === 'roundOver')) menu();
+      if (phase === 'roundOver') { round++; state = fresh(state.scores.slice()); }
+      if (phase === 'ready') state.winsToMatch = Number(target.value);
+      setPhase('playing');
+    }
+    focusGame();
+  }
+  play.addEventListener('click', primary);
+  variant.addEventListener('change', () => { if (phase === 'ready') menu(); });
+  canvas.addEventListener('click', () => {
+    if (phase !== 'playing') primary();
+    else focusGame();
+  });
+  demo.addEventListener('click', () => {
+    activateAudio();
+    if (replay) menu();
+    else { replay = true; state = createDemo(assets.demo); setPhase('playing'); }
+    focusGame();
+  });
+  sound.addEventListener('click', () => {
+    enabled = !enabled;
+    if (!enabled) silence(); else activateAudio();
+    sound.setAttribute('aria-pressed', String(enabled));
+    sound.textContent = enabled ? 'Zvuk zapnut' : 'Zvuk vypnut';
+    focusGame();
+  });
+  function keyboard(event, down) {
+    const code = event.code;
+    if (!down) {
+      keys.set(code, false);
+      return;
+    }
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.target instanceof HTMLSelectElement) return;
+    if (event.target instanceof HTMLButtonElement && (code === 'Enter' || code === 'Space')) return;
+    if (!event.repeat) {
+      if (code === 'Escape' && phase !== 'ready') { event.preventDefault(); menu(); focusGame(); return; }
+      if ((code === 'KeyP' && (phase === 'playing' || phase === 'paused')) ||
+          (code === 'Enter' && phase !== 'playing')) { event.preventDefault(); primary(); return; }
+    }
+    if (!replay && phase === 'playing' && keys.handles(code)) {
+      event.preventDefault();
+      keys.set(code, true);
+    }
+  }
+  window.addEventListener('keydown', event => keyboard(event, true));
+  window.addEventListener('keyup', event => keyboard(event, false));
+  function suspend() {
+    keys.clear();
+    if (phase === 'playing') setPhase('paused');
+  }
+  window.addEventListener('blur', suspend);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) suspend(); });
+  function frame(now) {
+    if (phase === 'playing') {
+      if (previous) elapsed += Math.min(now - previous, 250);
+      previous = now;
+      let dirty = false;
+      while (elapsed >= interval && phase === 'playing') {
+        elapsed -= interval;
+        stepBattle(state, keys.masks());
+        effect(state.events);
+        dirty = true;
+        if (state.status !== 'playing') setPhase(state.status);
+      }
+      if (dirty) renderer.render(state);
+    }
+    requestAnimationFrame(frame);
+  }
+  menu();
+  requestAnimationFrame(frame);
+  navigator.keyboard?.getLayoutMap?.().then(layout => {
+    byId('key-left').textContent = (layout.get('KeyZ') || 'Z').toUpperCase();
+  }).catch(() => {});
+}
+
+loadAssets().then(setup).catch(error => {
+  byId('status').textContent = 'Grafiku se nepodařilo načíst. Spusťte hru přes npm start a obnovte stránku.';
+  console.error(error);
+});

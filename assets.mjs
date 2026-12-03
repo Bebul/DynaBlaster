@@ -104,7 +104,7 @@ export async function loadAssets() {
   const image = unpackImage(exe);
   const view = new DataView(image.buffer, 0x9650);
   return {
-    word: offset => view.getUint16(offset, true), demo,
+    word: offset => view.getUint16(offset, true), byte: offset => view.getUint8(offset), demo,
     terrain: decodeAtlas(terrain), actors: decodeAtlas(actors),
     battleUi: decodeAtlas(battleUi), title: decodeAtlas(title)
   };

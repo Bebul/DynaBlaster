@@ -16,6 +16,8 @@ const variant = byId('variant');
 const solo = new URLSearchParams(location.search).get('mode') === 'solo';
 const keys = createKeyboard(solo);
 const interval = 1000 * 65536 / 1193182; // BIOS INT 1Ch.
+const worldNames = ['První svět', 'Druhý svět', 'Třetí svět'];
+const worldActions = ['Pokračovat do druhého světa', 'Pokračovat do třetího světa', 'Nová kampaň'];
 byId(solo ? 'solo-link' : 'battle-link').setAttribute('aria-current', 'page');
 if (solo) {
   document.title = 'Dyna Blaster · Kampaň';
@@ -84,7 +86,7 @@ function setup(assets) {
       const boss = state.stage === 8;
       const [status, action] = {
         ready: ['První svět', 'Začít kampaň'],
-        worldIntro: ['Druhý svět', 'Přeskočit mapu'],
+        worldIntro: [worldNames[state.world - 1], 'Přeskočit mapu'],
         stageIntro: [stage, 'Přeskočit úvod'],
         playing: [boss ? 'Souboj s bossem' : stage, 'Pozastavit'],
         paused: ['Pauza', 'Pokračovat'],
@@ -92,8 +94,7 @@ function setup(assets) {
         stageClear: [stage + ' dokončena', 'Další etapa'],
         continue: ['Životy vyčerpány', 'Pokračovat (' + state.continues + ')'],
         gameOver: ['Konec hry', 'Nová kampaň'],
-        worldClear: state.world === 1 ? ['První svět dokončen', 'Pokračovat do druhého světa'] :
-          ['Druhý svět dokončen', 'Nová kampaň'],
+        worldClear: [worldNames[state.world - 1] + ' dokončen', worldActions[state.world - 1]],
       }[phase];
       byId('mode').textContent = 'Kampaň';
       byId('round').textContent = stage;
@@ -158,7 +159,7 @@ function setup(assets) {
     } else if (phase === 'worldIntro') setPhase('stageIntro');
     else if (solo && (phase === 'paused' || phase === 'stageIntro')) setPhase('playing');
     else if (solo) {
-      const nextWorld = phase === 'worldClear' && state.world === 1;
+      const nextWorld = phase === 'worldClear' && state.world < worldNames.length;
       if ((phase === 'worldClear' && !nextWorld) || phase === 'gameOver') menu();
       else if (phase !== 'ready') advanceCampaign(state);
       setPhase(nextWorld ? 'worldIntro' : 'stageIntro');
@@ -177,12 +178,12 @@ function setup(assets) {
     if (!solo || phase !== 'ready') return;
     const options = decodePassword(assets, byId('password').value);
     if (!options) {
-      byId('password-feedback').textContent = 'Zadej platné osmipísmenné heslo z prvního nebo druhého světa.';
+      byId('password-feedback').textContent = 'Zadej platné osmipísmenné heslo z prvních tří světů.';
       return;
     }
     activateAudio();
     startSolo(options);
-    setPhase(state.world === 2 && state.stage === 1 ? 'worldIntro' : 'stageIntro');
+    setPhase(state.world > 1 && state.stage === 1 ? 'worldIntro' : 'stageIntro');
     focusGame();
   });
   variant.addEventListener('change', () => { if (phase === 'ready') menu(); });

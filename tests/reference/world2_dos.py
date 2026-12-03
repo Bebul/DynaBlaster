@@ -140,6 +140,18 @@ def verify_keyboard():
         assert record['world'] == 2
         game = World(record['stage'], record['seed'], world=2)
         verify_stage(game, record, lambda: boss_parts(game))
+    print("Continuous first and second worlds")
+    first, second = [json.loads(Path(__file__).with_name(f'world{n}-continuous.json').read_text())
+                     for n in (1, 2)]
+    assert first['seed'] == second['seed']
+    game = World(1, first['seed'])
+    for number, route in enumerate((first, second), 1):
+        assert [r['stage'] for r in route['stages']] == list(range(1, 9))
+        for record in route['stages']:
+            if (number, record['stage']) != (1, 1):
+                game.advance()
+            assert game.read(0x4f88) == number
+            verify_stage(game, record, game.worms if number == 1 else lambda: boss_parts(game))
 
 
 if __name__ == '__main__':

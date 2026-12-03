@@ -1,7 +1,7 @@
 """Rebuild world1-dos.json with Python 3, Unicorn 2 and Node, from the repo root.
 
 Run: python tests/reference/world1_dos.py
-Verify the seven winning keyboard replays: python tests/reference/world1_dos.py --verify-keyboard
+Verify the single-stage and continuous keyboard replays: python tests/reference/world1_dos.py --verify-keyboard
 Only graphics, sound and menu calls are stubbed. All random values, map edits,
 motion, bomb updates, enemy AI and boss transitions below run as original x86.
 """
@@ -40,7 +40,7 @@ class World:
             self.cpu.reg_write(reg, value)
         # Background, sprite and text drawing, DAC I/O, music and SFX.
         for address in [0x402a, 0x86a, 0x89b, 0x8b2, 0x9e6, 0x4c7, 0x6dd1,
-                        0x6d40, 0x583c, 0xc04, 0x6cbb, 0x118b]:
+                        0x6d40, 0x583c, 0xc04, 0x6cbb, 0x118b, 0x1204, 0x58f8]:
             self.cpu.mem_write(address, b'\xc3')
         self.write(0x4f88, 1)
         self.write(0x4f8a, stage)
@@ -51,6 +51,9 @@ class World:
         self.write(0x3a54, 0x240)
         self.write(0x4f8c, 2)
         self.write(0x4f8e, 3)
+        self.start_stage()
+
+    def start_stage(self):
         self.call(0x53e1, 0x5483)
         self.width = self.read(0x26f4)
         self.height = self.read(0x26f6)
@@ -60,6 +63,13 @@ class World:
         self.call(0x548f, 0x54a4)  # includes the pre-game player and enemy update
         self.call(0x550f, 0x5532)
         self.tick = 0
+
+    def advance(self):
+        assert self.read(0x4f7c) == 2 and self.read(0x4f8a) < 8
+        # CS:5657 dispatches the result, CS:56C1 advances the stage, and
+        # CS:53AF saves equipment and selects the record. Skip the stage card.
+        self.call(0x564e, 0x53de)
+        self.start_stage()
 
     def read(self, addr):
         return int.from_bytes(self.cpu.mem_read(DS + addr, 2), "little")
@@ -190,34 +200,57 @@ def collect():
     return {"stages": stages, "death": history, "doorCompleteTick": door.tick, "bossHits": trace}
 
 
+def verify_stage(world, record):
+    assert world.read(0x4f8a) == record["stage"]
+    if "startEquipment" in record:
+        actual = [world.read(p) for p in (PLAYER + 0xc, PLAYER + 0x12, 0x3a54, PLAYER + 0x16)]
+        assert actual == record["startEquipment"], (record["stage"], actual)
+    frame_hash = hashlib.sha256()
+    camera_hash = hashlib.sha256()
+    boss_hash = hashlib.sha256()
+    entered = None
+    for mask, count in record["runs"]:
+        for _ in range(count):
+            world.step(mask)
+            enemies = world.enemies()
+            frame_hash.update(struct.pack("<4H", world.read(PLAYER), world.read(PLAYER + 2),
+                                          world.read(0x3a50), len(enemies)))
+            grid = bytes(world.cpu.mem_read(DS + 0x726, world.width * world.height))
+            frame_hash.update(grid)
+            for enemy in enemies:
+                frame_hash.update(struct.pack("<3H", *enemy))
+            if "cameraHash" in record:
+                camera_hash.update(struct.pack("<H", world.read(0x203e) - 128))
+            if "bossHash" in record:
+                worms = world.worms()
+                boss_hash.update(struct.pack("<H", len(worms)))
+                for part in worms:
+                    boss_hash.update(struct.pack("<3H", *part))
+            if entered is None and world.read(PLAYER + 10) == 0xffff:
+                entered = world.tick
+    assert world.read(0x4f7c) == 2, record["stage"]
+    result = (entered, world.tick, world.read(0x3a50), grid.index(b'u'), frame_hash.hexdigest())
+    expected = tuple(record[key] for key in ["entered", "cleared", "score", "door", "frameHash"])
+    assert result == expected, (record["stage"], result, expected)
+    for key, digest in [("cameraHash", camera_hash), ("bossHash", boss_hash)]:
+        if key in record:
+            assert digest.hexdigest() == record[key], (record["stage"], key)
+    print(f"1-{record['stage']} matched {world.tick} frames")
+
+
 def verify_keyboard():
     reference = Path(__file__).with_name("world1-keyboard.json")
     for record in json.loads(reference.read_text(encoding="utf-8")):
-        world = World(record["stage"], record["seed"])
-        frame_hash = hashlib.sha256()
-        camera_hash = hashlib.sha256()
-        entered = None
-        for mask, count in record["runs"]:
-            for _ in range(count):
-                world.step(mask)
-                enemies = world.enemies()
-                frame_hash.update(struct.pack("<4H", world.read(PLAYER), world.read(PLAYER + 2),
-                                              world.read(0x3a50), len(enemies)))
-                grid = bytes(world.cpu.mem_read(DS + 0x726, world.width * world.height))
-                frame_hash.update(grid)
-                if world.height == 29:
-                    camera_hash.update(struct.pack("<H", world.read(0x203e) - 128))
-                for enemy in enemies:
-                    frame_hash.update(struct.pack("<3H", *enemy))
-                if entered is None and world.read(PLAYER + 10) == 0xffff:
-                    entered = world.tick
-        assert world.read(0x4f7c) == 2, record["stage"]
-        result = (entered, world.tick, world.read(0x3a50), grid.index(b'u'), frame_hash.hexdigest())
-        expected = tuple(record[key] for key in ["entered", "cleared", "score", "door", "frameHash"])
-        assert result == expected, (record["stage"], result, expected)
-        if world.height == 29:
-            assert camera_hash.hexdigest() == record["cameraHash"], record["stage"]
-        print(f"1-{record['stage']} matched {world.tick} frames")
+        verify_stage(World(record["stage"], record["seed"]), record)
+    continuous = Path(__file__).with_name("world1-continuous.json")
+    route = json.loads(continuous.read_text(encoding="utf-8"))
+    assert [s["stage"] for s in route["stages"]] == list(range(1, 9))
+    world = World(1, route["seed"])
+    print("Continuous first-world campaign")
+    for record in route["stages"]:
+        if record["stage"] > 1:
+            world.advance()
+        verify_stage(world, record)
 
 
 if __name__ == "__main__":

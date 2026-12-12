@@ -6,15 +6,19 @@ Hra na Canvasu obsahuje první tři světy kampaně pro jednoho hráče, lokáln
 
 V kořeni projektu spusťte pro online hru jednou `npm ci`, pak `npm start` a otevřete [hru na localhostu](http://127.0.0.1:8080/). Ověřeno s Node.js 22. Kampaň, lokální Battle a demo fungují i offline bez instalace balíčků. Server ukončíte pomocí Ctrl+C.
 
+Tlačítko **Celá obrazovka** zvětší herní plochu v každém režimu. Zpět do okna se vrátíte stejným tlačítkem nebo klávesou **Esc**.
+
 ## Kampaň pro jednoho
 
 Zvolte **Kampaň pro jednoho** a **Začít kampaň**. Šipkami se pohybujete, klávesou **Insert** nebo numerickou **0** pokládáte bombu. Jakmile najdete rozbušku, **End** nebo numerická **1** odpálí nejstarší položenou bombu. **P** pozastaví běžnou etapu a **Esc** vrátí hru do nabídky. [Otevřít první svět](http://127.0.0.1:8080/?mode=solo)
 
 V etapách 1–1 až 1–7 odhalte dveře pod cihlami a zbavte se všech nepřátel. Vstupte doprostřed dveří. Zásah odkrytých dveří plamenem vypustí další nepřátele. Etapy 1–5 až 1–7 mají svislou mapu se 29 řádky. V 1–8 bojujete s šestidílným červem a dvěma strážci. Východ se objeví po jejich porážce, jakmile dohoří poslední bomba.
 
-Po dohrání 1–8 zvolte **Pokračovat do druhého světa**. Zachováte skóre, životy, rychlost, kapacitu bomb a jejich dosah. Dočasné schopnosti vstupem do 2–1 vyprší. Na původní mapě světa uvidíte, kam se přesouváte. Etapy 2–5, 2–6 a 2–8 mají 31 sloupců a kamera v nich sleduje hráče vodorovně. Boss v 2–8 klade vejce. Aby se otevřel východ, porazte i zbývající protivníky a počkejte, až dohoří bomby.
+Další etapa začne automaticky po krátkém úvodu. Při přechodu mezi světy se navíc přibližně na šest sekund zobrazí mapa. Obojí můžete přeskočit klávesou **Enter**. V běžných etapách druhé stisknutí **P** hru obnoví. V soubojích s bossy je pauza přes **P** stejně jako v DOSu vypnutá.
 
-Po výhře v 2–8 zvolte **Pokračovat do třetího světa**. Zachováte skóre, životy i trvalou výbavu. Ve vodním světě použijte stejnou taktiku s bombami a východem. V 3–8 mají oba šestidílní červi vlastní zdraví. Dokud některý žije, kontakt s ním je nebezpečný.
+Po dohrání 1–8 se přesunete do druhého světa. Zachováte skóre, životy, rychlost, kapacitu bomb a jejich dosah. Dočasné schopnosti vstupem do 2–1 vyprší. Etapy 2–5, 2–6 a 2–8 mají 31 sloupců a kamera v nich sleduje hráče vodorovně. Boss v 2–8 klade vejce. Aby se otevřel východ, porazte i zbývající protivníky a počkejte, až dohoří bomby.
+
+Po výhře v 2–8 se přesunete do třetího světa. Zachováte skóre, životy i trvalou výbavu. Ve vodním světě použijte stejnou taktiku s bombami a východem. V 3–8 mají oba šestidílní červi vlastní zdraví. Dokud některý žije, kontakt s ním je nebezpečný.
 
 Začínáte se dvěma náhradními životy a třemi pokračováními. Po ztrátě života se etapa vytvoří znovu a kapacita bomb, dosah a rychlost se vrátí k hodnotám při vstupu do etapy. Po vyčerpání životů se zobrazí osmipísmenné heslo. V nabídce kampaně ho můžete vložit do pole **Pokračovat z hesla**. Fungují původní hesla prvních tří světů. Pro přímý start v 2–1 použijte `MWVWQBHY` a pro 3–1 `MWVWJTHY`.
 

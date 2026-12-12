@@ -18,7 +18,25 @@ const online = new URLSearchParams(location.search).get('mode') === 'online';
 const keys = createKeyboard(solo);
 const interval = 1000 * 65536 / 1193182; // BIOS INT 1Ch.
 const worldNames = ['První svět', 'Druhý svět', 'Třetí svět'];
-const worldActions = ['Pokračovat do druhého světa', 'Pokračovat do třetího světa', 'Nová kampaň'];
+const cabinet = document.querySelector('.cabinet');
+const fullscreen = byId('fullscreen');
+fullscreen.hidden = !document.fullscreenEnabled;
+fullscreen.addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement === cabinet) await document.exitFullscreen();
+    else await cabinet.requestFullscreen();
+  } catch {
+    fullscreen.textContent = 'Zkusit celou obrazovku znovu';
+  }
+});
+document.addEventListener('fullscreenchange', () => {
+  fullscreen.textContent = document.fullscreenElement === cabinet ? 'Ukončit celou obrazovku' : 'Celá obrazovka';
+  canvas.focus({preventScroll: true});
+});
+// Leave Esc to the browser before the game or the online room handles it.
+window.addEventListener('keydown', event => {
+  if (event.code === 'Escape' && document.fullscreenElement === cabinet) event.stopImmediatePropagation();
+}, true);
 byId(solo ? 'solo-link' : online ? 'online-link' : 'battle-link').setAttribute('aria-current', 'page');
 if (solo) {
   document.title = 'Dyna Blaster · Kampaň';
@@ -96,10 +114,9 @@ function setup(assets) {
         playing: [boss ? 'Souboj s bossem' : stage, 'Pozastavit'],
         paused: ['Pauza', 'Pokračovat'],
         lifeLost: ['Ztráta života', 'Zkusit etapu znovu'],
-        stageClear: [stage + ' dokončena', 'Další etapa'],
         continue: ['Životy vyčerpány', 'Pokračovat (' + state.continues + ')'],
         gameOver: ['Konec hry', 'Nová kampaň'],
-        worldClear: [worldNames[state.world - 1] + ' dokončen', worldActions[state.world - 1]],
+        worldClear: [worldNames[state.world - 1] + ' dokončen', 'Nová kampaň'],
       }[phase];
       byId('mode').textContent = 'Kampaň';
       byId('round').textContent = stage;
@@ -166,10 +183,9 @@ function setup(assets) {
     } else if (phase === 'worldIntro') setPhase('stageIntro');
     else if (solo && (phase === 'paused' || phase === 'stageIntro')) setPhase('playing');
     else if (solo) {
-      const nextWorld = phase === 'worldClear' && state.world < worldNames.length;
-      if ((phase === 'worldClear' && !nextWorld) || phase === 'gameOver') menu();
+      if (phase === 'worldClear' || phase === 'gameOver') menu();
       else if (phase !== 'ready') advanceCampaign(state);
-      setPhase(nextWorld ? 'worldIntro' : 'stageIntro');
+      setPhase('stageIntro');
     }
     else {
       if (phase === 'matchOver' || (replay && phase === 'roundOver')) menu();
@@ -263,7 +279,12 @@ function setup(assets) {
         else stepBattle(state, keys.masks());
         effect(state.events);
         dirty = true;
-        if (state.status !== 'playing') setPhase(state.status);
+        // CS:56C1 proceeds straight to the next stage or the new world's map.
+        const nextWorld = solo && state.status === 'worldClear' && state.world < worldNames.length;
+        if (state.status === 'stageClear' || nextWorld) {
+          advanceCampaign(state);
+          setPhase(nextWorld ? 'worldIntro' : 'stageIntro');
+        } else if (state.status !== 'playing') setPhase(state.status);
       }
       if (dirty && phase === 'playing') renderer.render(state);
     } else if (!solo && (phase === 'roundOver' || phase === 'matchOver')) {

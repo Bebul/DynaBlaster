@@ -17,7 +17,10 @@
     <nav aria-label="Herní režim"><a id="battle-link" href="?mode=battle">Battle pro dva</a><a id="online-link" href="?mode=online">Online pro 2–4</a><a id="solo-link" href="?mode=solo">Kampaň pro jednoho</a></nav>
     <section class="cabinet" aria-label="Herní konzole">
       <div class="screen-column">
-        <div class="screen-label"><span id="mode">Battle</span><span id="round">Kolo 1</span></div>
+        <div class="screen-label">
+          <span id="mode">Battle</span><span id="round">Kolo 1</span>
+          <button type="button" id="fullscreen" hidden>Celá obrazovka</button>
+        </div>
         <div class="bezel"><canvas id="game" width="256" height="232" tabindex="0" aria-label="Herní plocha pro dva hráče" aria-describedby="controls">Pro hru je potřeba prohlížeč s podporou Canvas.</canvas></div>
       </div>
       <aside>

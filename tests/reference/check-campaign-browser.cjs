@@ -26,15 +26,35 @@ async function check() {
     const status = page.locator('#status');
     await button('Začít kampaň').waitFor();
     await button('Zvuk zapnut').click();
+    await button('Začít kampaň').click();
+    await page.locator('#fullscreen').click();
+    await page.waitForFunction(() => document.fullscreenElement?.classList.contains('cabinet'));
     let total = 0;
     assert.equal(campaign.stages.length, 24);
     for (const {world, stage, runs} of campaign.stages) {
       if (world > 1 && stage === 1) {
-        await button(world === 2 ? 'Pokračovat do druhého světa' : 'Pokračovat do třetího světa').click();
-        await button('Přeskočit mapu').waitFor();
+        assert.equal(await status.innerText(), worldNames[world - 1] + ' svět');
         await advance(109);
-      } else await page.locator('#play').click();
-      await button('Přeskočit úvod').click();
+      }
+      assert.equal(await status.innerText(), 'Etapa ' + world + '–' + stage);
+      assert.equal(await page.locator('#play').innerText(), 'Přeskočit úvod');
+      await advance(19);
+      if (world === 1 && stage === 1) {
+        await page.keyboard.press('p');
+        assert.equal(await status.innerText(), 'Pauza');
+        const pixels = () => page.locator('#game').evaluate(canvas => canvas.toDataURL());
+        const paused = await pixels();
+        await advance(90);
+        assert.ok(await pixels() === paused);
+        await page.keyboard.press('p');
+        assert.equal(await status.innerText(), 'Etapa 1–1');
+        await page.locator('#fullscreen').click();
+        await page.waitForFunction(() => !document.fullscreenElement);
+      }
+      if (stage === 8) {
+        await page.keyboard.press('p');
+        assert.equal(await status.innerText(), 'Souboj s bossem');
+      }
       await advance(1);
       let held = 0;
       for (const [mask, count] of runs) {
@@ -49,12 +69,10 @@ async function check() {
         total += count;
       }
       for (const [bit, code] of keys) if (held & bit) await page.keyboard.up(code);
-      const label = stage === 8 ? worldNames[world - 1] + ' svět dokončen' :
-        'Etapa ' + world + '–' + stage + ' dokončena';
-      assert.equal(await status.innerText(), label);
-      console.log(label, total);
+      console.log(world, stage, total);
     }
     assert.equal(total, 37454);
+    assert.equal(await status.innerText(), 'Třetí svět dokončen');
     await page.keyboard.press('Escape');
     await page.locator('#password').fill('mxkwpoha'); // DOS checkpoint for 2–5
     await page.locator('#password').press('Enter');

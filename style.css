@@ -9,7 +9,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display:none !important; }
-nav { display:flex; gap:20px; border-bottom:1px solid var(--line); }
+nav { display:flex; flex-wrap:wrap; gap:0 20px; border-bottom:1px solid var(--line); }
 nav a { padding:10px 0; color:var(--muted); text-decoration:none; font-weight:600; }
 nav a[aria-current="page"] { color:var(--gold); box-shadow:inset 0 -2px var(--gold); }
 #password-form, #checkpoint { border-top:1px solid var(--line); padding:14px 0; }
@@ -53,6 +53,24 @@ kbd { display:inline-block; padding:1px 5px 2px; min-width:19px; text-align:cent
 .settings { display:grid; grid-template-columns:1fr auto; gap:9px; align-items:center; color:var(--muted); }
 .settings select { justify-self:end; }
 select { padding:4px 8px; }
+#join, #room, #online-keys { margin:12px 0; font-size:14px; color:var(--muted); line-height:1.9; }
+#room-code, #code { font:700 19px monospace; letter-spacing:.12em; color:var(--gold); }
+#room-code { width:10ch; text-transform:uppercase; background:#141714; border:1px solid #60604e; padding:6px; }
+#ready { width:100%; padding:8px; }
+#ready[aria-pressed="false"] { background:var(--gold); color:#201d12; }
+#roster { margin:8px 0; }
+#roster > div { display:flex; align-items:center; gap:7px; padding:4px 0; line-height:1.25; }
+#roster canvas { width:25px; image-rendering:pixelated; }
+#roster small { display:block; font-size:12px; }
+#roster strong { color:#f0efdc; }
+#roster .mine strong { color:var(--gold); }
+#roster span { margin-left:auto; font:600 12px monospace; }
+#online-keys kbd { margin-right:3px; }
+.online .settings { font-size:12px; grid-template-columns:auto auto; }
+.online select { padding:4px; max-width:100%; }
+.online aside { padding-top:0; }
+.online .actions { border:0; }
+.online #controls { padding:10px 0; }
 footer { color:var(--muted); border-top:1px solid var(--line); padding:12px 0 0; font-weight:400; }
 @media (max-width:680px) {
   main { padding:13px 12px; max-width:520px; } header { min-height:80px; } #castle { opacity:.55; }

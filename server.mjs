@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 
 const port = Number(process.env.PORT ?? 8080);
-const types = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.mjs': 'text/javascript'};
+const types = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript'};
 const files = new Set([
+  'online.mjs', 'network.mjs', 'room.mjs', 'node_modules/peerjs/dist/peerjs.min.js',
   'index.html', 'style.css', 'app.mjs', 'assets.mjs', 'keyboard.mjs', 'renderer.mjs', 'engine.mjs',
   'campaign.mjs', 'campaign-enemies.mjs', 'world-renderer.mjs', 'password.mjs',
   'original-DOS/DYNA.EXE', 'original-DOS/DEMO.DAT',

@@ -1,10 +1,10 @@
 # Dyna Blaster
 
-Hra na Canvasu obsahuje první tři světy kampaně pro jednoho hráče a lokální Battle pro dva na jedné klávesnici. Oba režimy čtou původní grafiku a tabulky z dodané DOSové verze.
+Hra na Canvasu obsahuje první tři světy kampaně pro jednoho hráče, lokální Battle pro dva na jedné klávesnici a online Battle pro 2–4 hráče. Všechny režimy čtou původní grafiku a tabulky z dodané DOSové verze.
 
 ## Spuštění
 
-V kořeni projektu spusťte `npm start` a otevřete [hru na localhostu](http://127.0.0.1:8080/). Stačí Node.js (ověřeno s verzí 22). Hra používá lokální soubory a obejde se bez instalace balíčků. Server ukončíte pomocí Ctrl+C.
+V kořeni projektu spusťte pro online hru jednou `npm ci`, pak `npm start` a otevřete [hru na localhostu](http://127.0.0.1:8080/). Ověřeno s Node.js 22. Kampaň, lokální Battle a demo fungují i offline bez instalace balíčků. Server ukončíte pomocí Ctrl+C.
 
 ## Kampaň pro jednoho
 
@@ -30,7 +30,36 @@ Zvolte **Normální** nebo **S lebkami**, nastavte počet výher a stiskněte **
 
 **P** pozastaví nebo obnoví hru. Přepnutí do jiného okna ji také pozastaví. **Esc** ukončí rozehraný zápas a vrátí vás k výběru. Po kole pokračujte tlačítkem **Další kolo** nebo Enterem.
 
+## Online pro 2–4
+
+Každý hráč na svém počítači spustí stejnou verzi hry a otevře [Online pro 2–4](http://127.0.0.1:8080/?mode=online). Jeden hráč zvolí **Založit místnost** a sdělí šestimístný kód ostatním. Ti kód zadají a zvolí **Připojit se**. Hostitel nastaví režim, počet výher (1–5, výchozí 3) a pro tři či čtyři hráče také arénu. **Standard** má 17 × 15 polí, **Small Arena** původních 15 × 13. Ve dvou se vždy hraje na původní mapě.
+
+Všichni včetně hostitele kliknou na **Jsem připraven**. Změna nastavení připravenost zruší. Hostitel spustí zápas. Každý se pohybuje šipkami a pokládá bomby mezerníkem nebo klávesou Insert. **P** přepíná společnou pauzu. **Esc** opustí místnost, u hostitele ji ukončí pro všechny. Další kolo i odvetu po oslavě zahajuje hostitel tlačítkem nebo klávesou pro bombu.
+
+Hostitel shromažďuje vstupy a rozesílá stejné kroky všem hráčům přes WebRTC. Hra čeká na chybějící vstupy. Podle odezvy se zadávají o 1–4 kroky dopředu. Každý hráč automaticky potvrzuje vlastní zásah, účastníci porovnají stav hry na začátku, každých 18 kroků a před připsáním výsledku. Při neshodě se kolo obnoví přehráním vstupů ze stejného seedu. Při další neshodě se opakuje bez bodu.
+
+Při výpadku nechte kartu otevřenou. Hra počká až 15 sekund na návrat spojení. Po vypršení lhůty se nedokončené kolo nepočítá a zbývající dva či tři hráči mohou pokračovat se získanými body. Obnovením stránky se identita ztratí. Při ztrátě hostitele se místnost nepřenáší na jiného hráče.
+
+### Připojení a vlastní PeerServer
+
+PeerJS se načítá z lokálního balíčku až při založení místnosti nebo připojení. Výchozí PeerJS Cloud zajišťuje navázání spojení. Herní logika běží v prohlížečích. Hrajte s důvěryhodnými lidmi, přímé spojení může zpřístupnit síťovou adresu protistraně a hostitel řídí průběh zápasu. Hra nevyžaduje účty.
+
+Pro vlastní signalizaci nastavte před připojením v prohlížečích všech hráčů `window.DYNA_PEER_OPTIONS`, například skriptem v `index.html`. Toto je ukázka pro lokální PeerServer na stejném počítači. Pro více zařízení zadejte adresu dosažitelnou ze všech počítačů. V prostředí HTTPS použijte zabezpečený PeerServer.
+
+```js
+window.DYNA_PEER_OPTIONS = {
+  host: '127.0.0.1',
+  port: 9000,
+  path: '/myapp',
+  secure: false,
+};
+```
+
+Některé sítě blokují přímé spojení. V takovém případě nastavte ve stejném objektu `config: {iceServers: [...]}` se servery STUN a TURN pro WebRTC. Pro TURN dodejte `urls`, `username` a `credential` s krátkou platností za běhu. Trvalé přístupové údaje neukládejte do zdrojových souborů.
+
 ## Ověření
+
+Testy online Battle simulují čtyři účastníky při odezvě 30, 80, 150 i 250 ms, duplicitní a opožděné zprávy, potvrzení úmrtí, remízu, odvetu, poruchu generátoru náhodných čísel a návrat po odpojení. Test vykreslení kontroluje původní tabulky DOS pro výsledky kola a oslavu každého vítěze.
 
 `npm test` spustí testy přes vestavěný test runner Node.js. Kampaň má vítězné záznamy klávesnice pro všech 24 etap. V každém kroku se kontroluje mapa, hráčova pozice, skóre a souřadnice živých nepřátel. Na dlouhých mapách se kontroluje také kamera, u bossů poloha a zdraví jednotlivých částí. Reference pocházejí z vykonání původních 16bitových instrukcí. Všech osm etap třetího světa i souvislou hru od 1–1 do 3–8 lze ověřit s Pythonem a balíčkem Unicorn příkazem `python tests/reference/world3_dos.py --verify-keyboard`.
 

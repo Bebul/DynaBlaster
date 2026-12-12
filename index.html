@@ -14,7 +14,7 @@
       <div class="wordmark"><h1>Dyna Blaster</h1><p id="subtitle">Battle pro dva hráče</p></div>
       <canvas id="castle" width="256" height="132" aria-hidden="true"></canvas>
     </header>
-    <nav aria-label="Herní režim"><a id="battle-link" href="?mode=battle">Battle pro dva</a><a id="solo-link" href="?mode=solo">Kampaň pro jednoho</a></nav>
+    <nav aria-label="Herní režim"><a id="battle-link" href="?mode=battle">Battle pro dva</a><a id="online-link" href="?mode=online">Online pro 2–4</a><a id="solo-link" href="?mode=solo">Kampaň pro jednoho</a></nav>
     <section class="cabinet" aria-label="Herní konzole">
       <div class="screen-column">
         <div class="screen-label"><span id="mode">Battle</span><span id="round">Kolo 1</span></div>
@@ -23,14 +23,31 @@
       <aside>
         <div class="actions">
           <h2 id="status" role="status">Načítání hry…</h2>
+          <div id="entry" hidden>
+            <button type="button" class="primary" id="create-room">Založit místnost</button>
+            <form id="join">
+              <label for="room-code">Nebo zadej kód místnosti</label>
+              <div class="buttons">
+                <input id="room-code" required minlength="6" maxlength="6" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="ABC234">
+                <button id="join-room">Připojit se</button>
+              </div>
+            </form>
+          </div>
+          <div id="room" hidden>
+            <p class="meta">Kód místnosti <strong id="code"></strong></p>
+            <div id="roster"></div>
+            <button type="button" id="ready">Jsem připraven</button>
+          </div>
           <button type="button" class="primary" id="play" disabled>Hrát zápas</button>
           <div class="buttons">
+            <button type="button" id="leave" hidden>Odejít</button>
             <button type="button" id="demo" disabled>Přehrát demo</button>
             <button type="button" id="sound" aria-pressed="true" disabled>Zvuk zapnut</button>
           </div>
         </div>
         <section id="controls" aria-label="Ovládání hráčů">
           <h2>Ovládání</h2>
+          <p id="online-keys" hidden><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> pohyb<br><kbd>Insert</kbd> nebo <kbd>Mezerník</kbd> bomba</p>
           <div class="player">
             <canvas id="portrait1" width="20" height="22" aria-hidden="true"></canvas>
             <div><h3>Hráč 1</h3>
@@ -49,6 +66,8 @@
           <p class="meta"><span id="pause-hint"><kbd>P</kbd> pauza <i>·</i> </span><kbd>Esc</kbd> zpět</p>
         </section>
         <div class="settings battle-only">
+          <label for="arena" hidden>Aréna</label>
+          <select id="arena" hidden><option value="standard">Standard 17×15</option><option value="small">Small Arena 15×13</option></select>
           <label for="variant">Režim</label>
           <select id="variant"><option value="0">Normální</option><option value="1">S lebkami</option></select>
           <label for="target">Výhry k vítězství</label>

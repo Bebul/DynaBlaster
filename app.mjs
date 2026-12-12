@@ -14,11 +14,12 @@ const sound = byId('sound');
 const target = byId('target');
 const variant = byId('variant');
 const solo = new URLSearchParams(location.search).get('mode') === 'solo';
+const online = new URLSearchParams(location.search).get('mode') === 'online';
 const keys = createKeyboard(solo);
 const interval = 1000 * 65536 / 1193182; // BIOS INT 1Ch.
 const worldNames = ['První svět', 'Druhý svět', 'Třetí svět'];
 const worldActions = ['Pokračovat do druhého světa', 'Pokračovat do třetího světa', 'Nová kampaň'];
-byId(solo ? 'solo-link' : 'battle-link').setAttribute('aria-current', 'page');
+byId(solo ? 'solo-link' : online ? 'online-link' : 'battle-link').setAttribute('aria-current', 'page');
 if (solo) {
   document.title = 'Dyna Blaster · Kampaň';
   byId('subtitle').textContent = 'Kampaň pro jednoho hráče';
@@ -71,6 +72,10 @@ function setup(assets) {
   }
 
   const newSeed = () => crypto.getRandomValues(new Uint8Array(1))[0];
+  if (online) {
+    return import('./online.mjs').then(({setupOnline}) =>
+      setupOnline({renderer, effect, activateAudio, silence, newSeed, keys}));
+  }
   function fresh(scores) {
     const seed = newSeed();
     return createBattle({seed, variant: Number(variant.value), winsToMatch: Number(target.value), scores});
@@ -128,13 +133,14 @@ function setup(assets) {
     byId('mode').textContent = replay ? 'Demo · DOS' : 'Battle';
     byId('round').textContent = replay ? '4 hráči' : 'Kolo ' + round;
     play.textContent = action;
-    play.disabled = false;
+    play.disabled = phase === 'matchOver';
     demo.textContent = replay ? 'Zpět do hry' : 'Přehrát demo';
     demo.disabled = !replay && !['ready','matchOver'].includes(phase);
     sound.disabled = false;
     target.disabled = replay || !['ready','matchOver'].includes(phase);
     variant.disabled = target.disabled;
-    renderer.render(state);
+    if (phase === 'roundOver' || phase === 'matchOver') renderer.results(state, 0);
+    else renderer.render(state);
   }
   function startSolo(options) {
     const highScore = state?.highScore ?? 0;
@@ -153,6 +159,7 @@ function setup(assets) {
   }
   function focusGame() { canvas.focus({preventScroll: true}); }
   function primary() {
+    if (phase === 'matchOver' && play.disabled) return;
     activateAudio();
     if (phase === 'playing') {
       if (!solo || state.stage !== 8) setPhase('paused');
@@ -214,6 +221,11 @@ function setup(assets) {
     if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return;
     if (event.target.closest?.('button, a') && (code === 'Enter' || code === 'Space')) return;
     if (!event.repeat) {
+      if (phase === 'matchOver' && ['Space', 'Insert', 'Numpad0'].includes(code)) {
+        event.preventDefault();
+        primary();
+        return;
+      }
       if (phase === 'worldIntro' && keys.handles(code)) { event.preventDefault(); primary(); return; }
       if (code === 'Escape' && phase !== 'ready') { event.preventDefault(); menu(); focusGame(); return; }
       if ((code === 'KeyP' && (phase === 'playing' || phase === 'paused')) ||
@@ -253,7 +265,14 @@ function setup(assets) {
         dirty = true;
         if (state.status !== 'playing') setPhase(state.status);
       }
-      if (dirty) renderer.render(state);
+      if (dirty && phase === 'playing') renderer.render(state);
+    } else if (!solo && (phase === 'roundOver' || phase === 'matchOver')) {
+      const before = Math.floor(elapsed / interval);
+      if (previous) elapsed += now - previous;
+      previous = now;
+      const tick = Math.floor(elapsed / interval);
+      if (tick !== before) renderer.results(state, tick);
+      if (phase === 'matchOver' && tick >= 90) play.disabled = false;
     }
     requestAnimationFrame(frame);
   }

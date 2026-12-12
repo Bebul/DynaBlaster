@@ -1,7 +1,11 @@
-// Battle uses a 15 × 13 byte map, addressed from the upper left of the arena.
-const WIDTH = 15;
-const HEIGHT = 13;
-const STARTS = [[1, 1], [13, 11], [13, 1], [1, 11]];
+const WIDTH = 15, HEIGHT = 13;
+const DOS_ARENAS = {2: [44, 6, 4], 3: [30, 6, 4], 4: [22, 8, 6]};
+const ENEMIES = {2: [0, 0, 1, 1], 3: [0, 1, 1], 4: [0, 0]};
+
+function corners(width, height) {
+  return [[1, 1], [width - 2, height - 2], [width - 2, 1], [1, height - 2]];
+}
+
 const DIRECTIONS = [
   {name: "up", dx: 0, dy: -1, mask: 1, sprite: 9},
   {name: "right", dx: 1, dy: 0, mask: 8, sprite: 3},
@@ -57,28 +61,25 @@ export function pickRandomCell(random, drawCell, accepts, cellCount) {
   return cell;
 }
 
-function arena(random, variant) {
-  const map = Array.from({length: WIDTH * HEIGHT}, (_, index) => {
-    const x = index % WIDTH, y = Math.floor(index / WIDTH);
-    if (x === 0 || y === 0 || x === 14 || y === 12 || (!(x & 1) && !(y & 1))) return "*";
-    if (STARTS.some(([sx, sy]) => Math.abs(x - sx) + Math.abs(y - sy) <= 1)) return ".";
+function arena(random, variant, width, height, [open, upgrades, skulls]) {
+  const starts = corners(width, height);
+  const map = Array.from({length: width * height}, (_, index) => {
+    const x = index % width, y = Math.floor(index / width);
+    if (x === 0 || y === 0 || x === width - 1 || y === height - 1 || (!(x & 1) && !(y & 1))) return "*";
+    if (starts.some(([sx, sy]) => Math.abs(x - sx) + Math.abs(y - sy) <= 1)) return ".";
     return "A";
   });
-  for (const [symbol, count] of [[".", 44], ["B", 6], ["C", 6], ["D", variant ? 4 : 0]]) {
+  for (const [symbol, count] of [[".", open], ["B", upgrades], ["C", upgrades], ["D", variant ? skulls : 0]]) {
     for (let i = 0; i < count; i++) {
-      let index;
-      do {
-        const row = random(HEIGHT + 1);
-        index = row * WIDTH + random(WIDTH + 1);
-      } while (map[index] !== "A");
+      const index = pickRandomCell(random, () => random(height + 1) * width + random(width + 1),
+        cell => map[cell] === "A", map.length);
       map[index] = symbol;
     }
   }
   return map;
 }
 
-function makePlayer(id, wins) {
-  const [col, row] = STARTS[id];
+function makePlayer(id, wins, [col, row]) {
   return {
     id, x: col * 16 + 16, y: row * 16 + 32, status: "alive", direction: "down",
     frame: id * 20, walkPhase: 0, walkClock: 0, wins,
@@ -86,20 +87,27 @@ function makePlayer(id, wins) {
   };
 }
 
-export function makeState(map, scores, winsToMatch, random, variant) {
+export function makeState(map, scores, winsToMatch, random, variant, width = WIDTH, height = HEIGHT) {
+  const starts = corners(width, height);
   return {
-    map, width: WIDTH, height: HEIGHT, scores: [...scores], winsToMatch, random, variant,
-    players: scores.map((wins, id) => makePlayer(id, wins)),
+    map, width, height, scores: [...scores], winsToMatch, random, variant,
+    players: scores.map((wins, id) => makePlayer(id, wins, starts[id])),
     bombs: Array(8).fill(null), enemies: [], blocks: [], burningItems: [], tiles: [],
     danger: new Set(), events: [], status: "playing", winner: null, tick: 0, endTicks: 0,
-    secondsRemaining: scores.length === 4 ? 240 : 180,
+    secondsRemaining: 120 + 30 * scores.length,
   };
 }
 
-export function createBattle({seed = 0, variant = 0, winsToMatch = 3, scores = [0, 0]} = {}) {
+export function createBattle({seed = 0, variant = 0, winsToMatch = 3, playerCount = 2,
+  scores = Array(playerCount).fill(0), arenaSize = "standard"} = {}) {
+  const count = scores.length;
+  if (!DOS_ARENAS[count]) throw new RangeError("Battle requires 2 to 4 players");
+  const large = count > 2 && arenaSize === "standard";
+  const width = large ? 17 : WIDTH, height = large ? 15 : HEIGHT;
   const random = randomSource(seed);
-  const state = makeState(arena(random, variant), scores, winsToMatch, random, variant);
-  for (const type of [0, 0, 1, 1]) spawnEnemy(state, type);
+  const map = arena(random, variant, width, height, large ? [64, 8, 5] : DOS_ARENAS[count]);
+  const state = makeState(map, scores, winsToMatch, random, variant, width, height);
+  for (const type of ENEMIES[count]) spawnEnemy(state, type);
   // CS:025C updates the enemies on the initialization frame.
   updateEnemies(state);
   return state;
@@ -131,12 +139,16 @@ const ENEMY_DEATH = [
 ];
 
 function spawnEnemy(state, type) {
-  let col, row;
-  do {
-    row = state.random(HEIGHT);
-    col = state.random(WIDTH);
-  } while (state.map[row * WIDTH + col] !== "." || STARTS.some(([x, y]) =>
-    (x === col && Math.abs(y - row) <= 2) || (y === row && Math.abs(x - col) <= 2)));
+  const {width, height, random, map} = state;
+  const starts = corners(width, height);
+  const cell = pickRandomCell(random, () => random(height) * width + random(width), index => {
+    if (map[index] !== ".") return false;
+    const col = index % width, row = Math.floor(index / width);
+    return !starts.some(([x, y]) =>
+      (x === col && Math.abs(y - row) <= 2) || (y === row && Math.abs(x - col) <= 2));
+  }, map.length);
+  if (cell === null) return;
+  const col = cell % width, row = Math.floor(cell / width);
   state.enemies.push({
     type, x: col * 16 + 8, y: row * 16 + 24, heading: 0, status: "alive",
     walkClock: 0, phase: 0,
@@ -146,7 +158,7 @@ function spawnEnemy(state, type) {
 
 function enemyCanEnter(state, enemy, heading) {
   const {dx, dy} = DIRECTIONS[heading];
-  const tile = state.map[cellOf(enemy.x + 8, enemy.y + 8) + dx + WIDTH * dy];
+  const tile = state.map[cellOf(enemy.x + 8, enemy.y + 8, state.width) + dx + state.width * dy];
   if (tile === "*" || tile === "+") return false;
   return enemy.type === 0 || tile < "A" || tile > "U";
 }
@@ -163,7 +175,7 @@ function moveEnemy(state, enemy) {
     if (++enemy.heading === 0) enemy.heading = chooseHeading(state, enemy);
     return;
   }
-  if (state.map[cellOf(enemy.x + 8, enemy.y + 8)] === "+") {
+  if (state.map[cellOf(enemy.x + 8, enemy.y + 8, state.width)] === "+") {
     if (enemy.heading & 1) enemy.heading = (enemy.x & 15) < 8 ? 3 : 1;
     else enemy.heading = (enemy.y & 15) < 8 ? 0 : 2;
   }
@@ -207,7 +219,7 @@ function updateEnemies(state) {
       enemy.phase = (enemy.phase + 1) & 3;
     }
     enemy.sprite.offset = ENEMY_WALK[enemy.type] + 16 * [0, 1, 2, 1][enemy.phase];
-    if (state.danger.has(cellOf(enemy.x + 8, enemy.y + 8))) {
+    if (state.danger.has(cellOf(enemy.x + 8, enemy.y + 8, state.width))) {
       enemy.status = "dying";
       enemy.deathClock = 80;
       enemy.phase = 0;
@@ -410,7 +422,7 @@ function updatePlayer(state, player, mask) {
   if (player.illness === 3 && (state.tick & 1)) mask ^= 16;
   if (mask & 16) placeBomb(state, player);
   walk(state, player, mask);
-  const cell = cellOf(player.x, player.y);
+  const cell = cellOf(player.x, player.y, state.width);
   switch (state.map[cell]) {
     case "a": player.capacity++; break;
     case "b": player.range++; break;
@@ -428,9 +440,9 @@ function spreadIllness(state) {
   if (!state.variant) return;
   for (const carrier of state.players) {
     if (!carrier.illnessTicks || carrier.status === "out") continue;
-    const cell = cellOf(carrier.x, carrier.y);
+    const cell = cellOf(carrier.x, carrier.y, state.width);
     for (const other of state.players) {
-      if (other.status !== "out" && other.illness === -1 && cellOf(other.x, other.y) === cell) {
+      if (other.status !== "out" && other.illness === -1 && cellOf(other.x, other.y, state.width) === cell) {
         other.illness = carrier.illness;
         other.illnessTicks = 180;
       }
@@ -450,7 +462,7 @@ export function updateDeaths(state, contact) {
     if (player.status !== "alive") continue;
     const cell = cellOf(player.x, player.y, state.width);
     if ((!(player.abilities & 8) && state.danger.has(cell)) || (contact ? contact(state, player) :
-      state.enemies.some(enemy => enemy.status === "alive" && cellOf(enemy.x + 8, enemy.y + 8) === cell))) {
+      state.enemies.some(enemy => enemy.status === "alive" && cellOf(enemy.x + 8, enemy.y + 8, state.width) === cell))) {
       player.status = "dying";
       player.deathAge = 0;
       state.events.push("death");

@@ -5,5 +5,8 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test"
+  },
+  "dependencies": {
+    "peerjs": "^1.5.5"
   }
 }

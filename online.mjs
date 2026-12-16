@@ -134,7 +134,11 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
     const now = performance.now();
     const events = s.pump(now, mask());
     if (events && !muted) effect(events);
-    if (!connected || s.phase === 'connecting' || !s.options) return;
+    if (!connected || s.phase === 'connecting' || !s.options) {
+      const progress = connection.progress();
+      if ($('status').textContent !== progress) $('status').textContent = progress;
+      return;
+    }
     if (s.phase !== lastPhase) {
       lastPhase = s.phase;
       if (s.phase !== 'playing') {

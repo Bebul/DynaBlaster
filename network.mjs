@@ -2,20 +2,27 @@ import {Host, Guest, VERSION, GRACE} from './room.mjs';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const code = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => alphabet[x % 32]).join('');
-const now = () => performance.now();
-const connectionError = 'Spojení se nezdařilo. Ověřte kód místnosti a připojení k síti.';
+const CONNECT_TIMEOUT = 120000;
+const HELLO_TIMEOUT = 15000;
+const serverError = 'Nelze se připojit k serveru PeerJS. Zkontrolujte připojení k internetu.';
+const rtcError = 'Hostitel odpověděl, ale WebRTC se nepřipojilo. Zkuste jinou síť nebo připojení bez VPN.';
 
 // Keep PeerJS and its signalling entirely outside local Battle and campaign.
-export async function connect({roomCode, onClose, onEvents}) {
+export async function connect(options) {
   await import('./node_modules/peerjs/dist/peerjs.min.js');
+  return openRoom(options, window);
+}
+
+export function openRoom({roomCode, onClose, onEvents}, browser) {
+  const now = () => browser.performance.now();
   const hosting = !roomCode;
   const name = roomCode || code(6);
   const target = 'dynabattle-' + name;
-  const peer = new window.Peer(hosting ? target : undefined, window.DYNA_PEER_OPTIONS || {});
-  const links = new Map(), identities = new Map();
+  const peer = new browser.Peer(hosting ? target : undefined, browser.DYNA_PEER_OPTIONS || {});
+  const links = new Map(), identities = new Map(), pending = new Map();
   const token = code(26);
   let link, opened = false, closed = false, recovering = 0, lastAttempt = 0, lastPing = 0;
-  const started = now();
+  let deadline = now() + CONNECT_TIMEOUT, attempts = 0, answered = false;
   const session = hosting
     ? new Host((id, message) => links.get(id)?.send(message))
     : new Guest(message => link?.send(message));
@@ -24,7 +31,8 @@ export async function connect({roomCode, onClose, onEvents}) {
     if (closed) return;
     closed = true;
     clearInterval(timer);
-    window.removeEventListener('pagehide', leave);
+    browser.removeEventListener('pagehide', leave);
+    pending.clear();
     peer.destroy();
     onClose(reason);
   }
@@ -39,14 +47,18 @@ export async function connect({roomCode, onClose, onEvents}) {
   function accept(c) {
     if (!hosting || !c.reliable) return c.close();
     let id, rejected = false;
-    const timeout = setTimeout(() => { if (!id) c.close(); }, 6000);
+    // PeerJS emits "connection" for the offer, before ICE or the data channel is ready.
+    pending.set(c, now() + CONNECT_TIMEOUT);
+    c.on('open', () => {
+      if (pending.has(c)) pending.set(c, now() + HELLO_TIMEOUT);
+    });
     function reject(reason) {
       rejected = true;
       c.send({v: VERSION, type: 'reject', reason});
       setTimeout(() => c.close(), 500);
     }
     function lost() {
-      clearTimeout(timeout);
+      pending.delete(c);
       if (closed || !id || links.get(id) !== c) return;
       links.delete(id);
       session.disconnect(id, now());
@@ -57,7 +69,7 @@ export async function connect({roomCode, onClose, onEvents}) {
     c.on('data', m => {
       if (closed || rejected) return;
       if (!id) {
-        clearTimeout(timeout);
+        pending.delete(c);
         if (m?.v !== VERSION) return reject('Neshodná verze hry. Obnovte stránku.');
         if (m.type !== 'hello' || typeof m.token !== 'string' || m.token.length !== 26) return c.close();
         if (m.resume) {
@@ -105,26 +117,46 @@ export async function connect({roomCode, onClose, onEvents}) {
     });
   }
 
+  function joinError() {
+    if (link?.open) return 'WebRTC je připojeno, ale hostitel nepotvrdil vstup do hry.';
+    if (answered || link?.peerConnection?.remoteDescription) return rtcError;
+    return 'Hostitel neodpověděl. Ověřte, že má místnost stále otevřenou.';
+  }
+
+  function progress() {
+    if (!opened) return 'Připojuji se k serveru PeerJS…';
+    if (link?.open) return 'Čekám na potvrzení vstupu do hry…';
+    if (link?.peerConnection?.remoteDescription) return 'Hostitel odpověděl. Navazuji spojení WebRTC…';
+    return attempts > 1 ? 'Zkouším se znovu spojit s hostitelem…' : 'Čekám na odpověď hostitele…';
+  }
+
+  function lostLink(c) {
+    if (link !== c || closed) return;
+    if (session.id) {
+      recovering ||= now();
+      session.phase = 'offline';
+    } else {
+      answered ||= Boolean(c.peerConnection?.remoteDescription);
+      if (attempts >= 2) return close(joinError());
+    }
+    link = null;
+    c.close();
+  }
+
   function dial() {
     if (!peer.open || closed || link) return;
     lastAttempt = now();
+    // Binary serialization lets PeerJS split large replay logs on resync.
     const c = peer.connect(target, {reliable: true});
     if (!c) return;
+    attempts++;
     link = c;
-    function lost() {
-      if (link !== c || closed) return;
-      link = null;
-      if (session.id) {
-        recovering ||= now();
-        session.phase = 'offline';
-      }
-      c.close();
-    }
-    c.on('error', lost);
-    c.on('close', lost);
+    c.on('error', () => lostLink(c));
+    c.on('close', () => lostLink(c));
     c.on('open', () => {
       if (link !== c) return;
       c.lastSeen = now();
+      if (!session.id) deadline = c.lastSeen + HELLO_TIMEOUT;
       c.send({v: VERSION, type: 'hello', token, resume: Boolean(session.id)});
     });
     c.on('data', m => {
@@ -142,6 +174,7 @@ export async function connect({roomCode, onClose, onEvents}) {
 
   peer.on('connection', accept);
   peer.on('open', () => {
+    if (!opened) deadline = now() + CONNECT_TIMEOUT;
     opened = true;
     if (!hosting) dial();
   });
@@ -149,21 +182,30 @@ export async function connect({roomCode, onClose, onEvents}) {
     if (closed) return;
     if (error.type === 'peer-unavailable' && !hosting) {
       if (!session.id) return close('Místnost nebyla nalezena. Zkontrolujte kód.');
-      return link?.close();
+      if (link) lostLink(link);
+      return;
     }
     if (error.type === 'unavailable-id') return close('Kód je obsazený. Založte místnost znovu.');
-    if (error.type === 'webrtc' && (hosting || session.id)) return;
+    // PeerJS can report a single rejected ICE candidate while others still work.
+    // The data connection emits its own error if negotiation actually fails.
+    if (error.type === 'webrtc') return;
     if (error.type === 'network' && peer.id && !peer.destroyed) return;
-    close(connectionError);
+    close(serverError);
   });
 
   // Independent of requestAnimationFrame so a background tab can still
   // answer keepalives and acknowledge a shared pause.
   const timer = setInterval(() => {
     const time = now();
+    if (!opened && time >= deadline) return close(serverError);
     if (peer.disconnected && !peer.destroyed && peer.id) peer.reconnect();
     if (hosting) {
-      if (!opened && time - started > GRACE) return close(connectionError);
+      for (const [c, expires] of pending) {
+        if (time >= expires || !c.peerConnection) {
+          pending.delete(c);
+          c.close();
+        }
+      }
       for (const [identity, id] of identities) {
         if (!session.players.some(p => p.id === id)) identities.delete(identity);
       }
@@ -173,12 +215,13 @@ export async function connect({roomCode, onClose, onEvents}) {
       }
       if (time - lastPing > 1500) lastPing = time;
     } else {
-      if (!session.id && time - started > GRACE) return close(connectionError);
+      if (opened && !session.id && time >= deadline) return close(joinError());
       if (recovering && time - recovering > GRACE) return close('Spojení s hostitelem se nepodařilo obnovit.');
-      if (link && time - (link.lastSeen ?? lastAttempt) > (session.id ? 4500 : GRACE)) link.close();
+      // PeerJS close() before "open" does not emit "close".
+      if (link && session.id && time - (link.lastSeen ?? lastAttempt) > 4500) lostLink(link);
       if (!link && time - lastAttempt > 800) dial();
     }
   }, 400);
-  window.addEventListener('pagehide', leave);
-  return {session, hosting, name, leave, get connected() { return opened; }};
+  browser.addEventListener('pagehide', leave);
+  return {session, hosting, name, leave, progress, get connected() { return opened; }};
 }

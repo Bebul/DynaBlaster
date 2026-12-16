@@ -44,6 +44,8 @@ Všichni včetně hostitele kliknou na **Jsem připraven**. Změna nastavení p�
 
 Hostitel shromažďuje vstupy a rozesílá stejné kroky všem hráčům přes WebRTC. Hra čeká na chybějící vstupy. Podle odezvy se zadávají o 1–4 kroky dopředu. Každý hráč automaticky potvrzuje vlastní zásah, účastníci porovnají stav hry na začátku, každých 18 kroků a před připsáním výsledku. Při neshodě se kolo obnoví přehráním vstupů ze stejného seedu. Při další neshodě se opakuje bez bodu.
 
+Při prvním připojení má hra až dvě minuty na spojení se serverem PeerJS a poté až dvě minuty na navázání WebRTC s hostitelem. Stav nad tlačítky ukazuje, na co hra čeká. Pokud hostitel odpověděl a WebRTC selže, zkuste připojení bez VPN a ověřte, že Wi-Fi dovoluje přímé spojení mezi zařízeními.
+
 Při výpadku nechte kartu otevřenou. Hra počká až 15 sekund na návrat spojení. Po vypršení lhůty se nedokončené kolo nepočítá a zbývající dva či tři hráči mohou pokračovat se získanými body. Obnovením stránky se identita ztratí. Při ztrátě hostitele se místnost nepřenáší na jiného hráče.
 
 ### Připojení a vlastní PeerServer

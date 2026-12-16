@@ -40,6 +40,11 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
   let connection, panel, lastPhase, lastState, lastTick, resultStart, lastResultTick, loop;
   let muted = false;
 
+  function onDiagnostics(text) {
+    $('rtc-stats').textContent = text;
+    $('rtc-report').hidden = !text;
+  }
+
   function reset(reason) {
     clearInterval(loop);
     connection = panel = lastPhase = lastState = undefined;
@@ -49,6 +54,7 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
     lan.hidden = relay;
     $('lan-apply').hidden = true;
     if (!reason) {
+      onDiagnostics('');
       lan.open = false;
       address.value = '';
     }
@@ -189,11 +195,12 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
 
   async function enter(roomCode, lanAddress, shared = false) {
     activateAudio();
+    onDiagnostics('');
     lan.hidden = relay || !roomCode;
     $('entry').hidden = true;
     $('status').textContent = 'Připojuji…';
     try {
-      connection = await connect({roomCode, shared, onClose(reason, type) {
+      connection = await connect({roomCode, shared, onDiagnostics, onClose(reason, type) {
         if (shared && !roomCode && type === 'unavailable-id') {
           clearInterval(loop);
           connection = undefined;

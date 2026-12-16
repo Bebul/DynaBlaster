@@ -29,6 +29,41 @@ export function lanCandidates(sdp, address) {
   return candidates;
 }
 
+// Show only aggregate ICE data. Never print SDP, addresses, ports or peer IDs.
+export function iceSummary(pc, stats) {
+  const rows = [...stats.values()];
+  const pairs = rows.filter(r => r.type === 'candidate-pair');
+  const total = field => {
+    if (pairs.some(p => !Number.isFinite(p[field]))) return '?';
+    return pairs.reduce((n, p) => n + p[field], 0);
+  };
+  const local = rows.filter(r => r.type === 'local-candidate');
+  const remote = rows.filter(r => r.type === 'remote-candidate');
+  const offered = (pc.remoteDescription?.sdp || '').split(/\r?\n/).filter(l => l.startsWith('a=candidate:'));
+  const mdns = offered.some(l => /\.local /i.test(l));
+  const lan = remote.some(r => r.candidateType === 'host');
+  const selected = pairs.some(p => p.state === 'succeeded');
+  const hint = !pc.remoteDescription ? 'Čekám na popis spojení od druhého hráče.' :
+    selected ? 'Síťová cesta funguje. Čekám na herní kanál.' :
+    !offered.length && !remote.length ? 'Zatím nedorazila žádná adresa druhého hráče.' :
+    mdns && !lan ? 'V prohlížeči zatím nevidím cestu přes místní jméno .local.' :
+    total('requestsSent') > 0 && total('responsesReceived') === 0 ? 'Zkoušky spojení zatím zůstaly bez odpovědi.' :
+    'Prohlížeč hledá průchozí cestu.';
+  const types = values => ['host', 'srflx', 'prflx', 'relay']
+    .filter(type => values.some(v => v.candidateType === type)).join(', ') || '–';
+  return [
+    hint,
+    'ICE · ' + pc.iceConnectionState + ' / ' + pc.iceGatheringState,
+    'Zde · ' + types(local),
+    'Protějšek · ' + types(remote),
+    'Nabídky protějšku · ' + offered.length + (mdns ? ' (mDNS)' : ''),
+    'Dvojice adres · ' + pairs.length,
+    'Odeslané zkoušky · ' + total('requestsSent'),
+    'Přijaté zkoušky · ' + total('requestsReceived'),
+    'Přijaté odpovědi · ' + total('responsesReceived'),
+  ].join('\n');
+}
+
 // Keep PeerJS and its signalling entirely outside local Battle and campaign.
 export async function connect(options) {
   if (document.body.hasAttribute('data-relay')) {
@@ -39,7 +74,7 @@ export async function connect(options) {
   return openRoom(options, window);
 }
 
-export function openRoom({roomCode, shared, onClose, onEvents}, browser, Relay) {
+export function openRoom({roomCode, shared, onClose, onEvents, onDiagnostics}, browser, Relay) {
   const now = () => browser.performance.now();
   const hosting = !roomCode;
   let name = roomCode || (Relay && shared ? SHARED_LAN : code(6));
@@ -55,6 +90,26 @@ export function openRoom({roomCode, shared, onClose, onEvents}, browser, Relay) 
   let deadline = now() + CONNECT_TIMEOUT, attempts = 0, answered = false;
   let lanAddress = '', lanFailed = false;
   const tried = new Set();
+  let probe;
+  function watch(c) {
+    if (Relay || !onDiagnostics) return;
+    probe = {channel: c, next: now() + 4000};
+    c.on('open', () => {
+      if (probe?.channel !== c) return;
+      probe = undefined;
+      onDiagnostics('');
+    });
+  }
+  async function sample(current) {
+    const pc = current.channel.peerConnection;
+    if (!pc?.getStats || current.channel.open) return;
+    try {
+      const stats = await pc.getStats();
+      if (!closed && probe === current && current.channel.peerConnection === pc) {
+        onDiagnostics(iceSummary(pc, stats));
+      }
+    } catch { /* Diagnostics are optional and must not interrupt negotiation. */ }
+  }
   const session = hosting
     ? new Host((id, message) => links.get(id)?.send(message))
     : new Guest(message => link?.send(message));
@@ -78,6 +133,7 @@ export function openRoom({roomCode, shared, onClose, onEvents}, browser, Relay) 
 
   function accept(c) {
     if (!hosting || !c.reliable) return c.close();
+    watch(c);
     let id, rejected = false;
     // PeerJS emits "connection" for the offer, before ICE or the data channel is ready.
     pending.set(c, now() + CONNECT_TIMEOUT);
@@ -215,6 +271,7 @@ export function openRoom({roomCode, shared, onClose, onEvents}, browser, Relay) 
     tried.clear();
     lanFailed = false;
     link = c;
+    watch(c);
     c.on('error', () => lostLink(c));
     c.on('close', () => lostLink(c));
     c.on('open', () => {
@@ -265,6 +322,10 @@ export function openRoom({roomCode, shared, onClose, onEvents}, browser, Relay) 
   // answer keepalives and acknowledge a shared pause.
   const timer = setInterval(() => {
     const time = now();
+    if (probe && time >= probe.next) {
+      probe.next = time + 2000;
+      sample(probe);
+    }
     if (!opened && time >= deadline) return close(serverError);
     if (peer.disconnected && !peer.destroyed && peer.id) peer.reconnect();
     if (hosting) {

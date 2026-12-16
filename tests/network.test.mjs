@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {openRoom, isLanAddress, lanCandidates} from '../network.mjs';
+import {openRoom, isLanAddress, lanCandidates, iceSummary} from '../network.mjs';
 import {VERSION} from '../room.mjs';
 
 class Channel extends EventEmitter {
@@ -26,6 +26,24 @@ class Channel extends EventEmitter {
 }
 
 const mdns = 'candidate:123 1 udp 2122260223 example.local 50123 typ host generation 0 ufrag abc';
+
+test('ICE diagnostics distinguish unanswered checks without revealing addresses or credentials', () => {
+  const pc = {remoteDescription: {sdp: 'a=' + mdns}, iceConnectionState: 'checking', iceGatheringState: 'complete'};
+  const stats = [
+    {type: 'local-candidate', candidateType: 'host', address: '10.0.0.2'},
+    {type: 'remote-candidate', candidateType: 'host', address: '10.0.0.3'},
+    {type: 'candidate-pair', requestsSent: 6, requestsReceived: 0, responsesReceived: 0},
+    {type: 'candidate-pair', requestsSent: 2, requestsReceived: 1, responsesReceived: 0},
+  ];
+  const report = iceSummary(pc, stats);
+  assert.match(report, /bez odpovědi/);
+  assert.match(report, /Odeslané zkoušky · 8/);
+  assert.match(report, /Přijaté zkoušky · 1/);
+  assert.doesNotMatch(report, /10\.0|example|50123|abc/);
+  assert.match(iceSummary(pc, []), /\.local/);
+  stats[2].state = 'succeeded';
+  assert.match(iceSummary(pc, stats), /cesta funguje/);
+});
 
 test('LAN accepts only private IPv4 addresses and preserves the advertised UDP port', () => {
   for (const address of ['10.0.0.1', '172.16.0.1', '172.31.1.1', '192.168.10.2']) {

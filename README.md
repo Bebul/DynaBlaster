@@ -1,8 +1,10 @@
 # Dyna Blaster
 
+[Hrát v prohlížeči](https://bebul.github.io/DynaBlaster/) · [Kampaň](https://bebul.github.io/DynaBlaster/?mode=solo) · [Online pro 2–4 hráče](https://bebul.github.io/DynaBlaster/?mode=online)
+
 Hra na Canvasu obsahuje první tři světy kampaně pro jednoho hráče, lokální Battle pro dva na jedné klávesnici a online Battle pro 2–4 hráče. Všechny režimy čtou původní grafiku a tabulky z dodané DOSové verze.
 
-## Spuštění
+## Místní spuštění
 
 V kořeni projektu spusťte pro online hru jednou `npm ci`, pak `npm start` a otevřete [hru na localhostu](http://127.0.0.1:8080/). Ověřeno s Node.js 22. Kampaň, lokální Battle a demo fungují i offline bez instalace balíčků. Server ukončíte pomocí Ctrl+C.
 
@@ -36,7 +38,7 @@ Zvolte **Normální** nebo **S lebkami**, nastavte počet výher a stiskněte **
 
 ## Online pro 2–4
 
-Každý hráč na svém počítači spustí stejnou verzi hry a otevře [Online pro 2–4](http://127.0.0.1:8080/?mode=online). Jeden hráč zvolí **Založit místnost** a sdělí šestimístný kód ostatním. Ti kód zadají a zvolí **Připojit se**. Hostitel nastaví režim, počet výher (1–5, výchozí 3) a pro tři či čtyři hráče také arénu. **Standard** má 17 × 15 polí, **Small Arena** původních 15 × 13. Ve dvou se vždy hraje na původní mapě.
+Každý hráč na svém počítači otevře [Online pro 2–4](https://bebul.github.io/DynaBlaster/?mode=online). Jeden hráč zvolí **Založit místnost** a sdělí šestimístný kód ostatním. Ti kód zadají a zvolí **Připojit se**. Hostitel nastaví režim, počet výher (1–5, výchozí 3) a pro tři či čtyři hráče také arénu. **Standard** má 17 × 15 polí, **Small Arena** původních 15 × 13. Ve dvou se vždy hraje na původní mapě.
 
 Všichni včetně hostitele kliknou na **Jsem připraven**. Změna nastavení připravenost zruší. Hostitel spustí zápas. Každý se pohybuje šipkami a pokládá bomby mezerníkem nebo klávesou Insert. **P** přepíná společnou pauzu. **Esc** opustí místnost, u hostitele ji ukončí pro všechny. Další kolo i odvetu po oslavě zahajuje hostitel tlačítkem nebo klávesou pro bombu.
 

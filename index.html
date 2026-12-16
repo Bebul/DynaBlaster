@@ -27,6 +27,10 @@
         <div class="actions">
           <h2 id="status" role="status">Načítání hry…</h2>
           <div id="entry" hidden>
+            <div id="quick-lan" hidden>
+              <button type="button" class="primary" id="quick-play">Hrát spolu bez kódu</button>
+              <p class="meta">Na všech počítačích stiskněte stejné tlačítko. Do společné hry může vstoupit kdokoli na této LAN.</p>
+            </div>
             <button type="button" class="primary" id="create-room">Založit místnost</button>
             <form id="join">
               <label for="room-code">Nebo zadej kód místnosti</label>
@@ -48,7 +52,7 @@
             </form>
           </details>
           <div id="room" hidden>
-            <p class="meta">Kód místnosti <strong id="code"></strong></p>
+            <p class="meta"><span id="code-label">Kód místnosti</span> <strong id="code"></strong></p>
             <div id="roster"></div>
             <button type="button" id="ready">Jsem připraven</button>
           </div>

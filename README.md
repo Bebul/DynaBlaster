@@ -14,7 +14,9 @@ Tlačítko **Celá obrazovka** zvětší herní plochu v každém režimu. Zpět
 
 1. Na jednom počítači po instalaci balíčků příkazem `npm ci` spusťte `npm run lan`. Pokud má počítač více síťových adaptérů, můžete určit vlastní adresu, například `npm run lan -- 192.168.1.10`.
 2. Na všech počítačích otevřete stejnou adresu vypsanou v terminálu. V záhlaví arény uvidíte **Battle · LAN**.
-3. Jeden hráč založí místnost a ostatní zadají její kód. Až budou všichni připravení, hostitel spustí zápas.
+3. Na každém počítači zvolte **Hrát spolu bez kódu**. První hráč se stane hostitelem společné místnosti, ke které se může připojit kdokoli na stejné LAN. Všichni zvolí **Jsem připraven** a hostitel spustí zápas.
+
+Pro samostatnou skupinu lze také založit místnost s kódem. Kódy z domácího serveru platí jen na tomto serveru. Místnosti z GitHub Pages jsou oddělené.
 
 Tento režim přenáší hru přes místní server pomocí WebSocketu. Funguje i bez internetu. Všichni hráči musí mít přístup na daný počítač a port ve stejné podsíti. Server nabízí soubory hry a přenáší herní data po nešifrovaném HTTP a WebSocketu, takže ho používejte jen na důvěryhodné síti. Ukončíte ho pomocí Ctrl+C nebo se po hodině bez připojených hráčů vypne sám. Běžné `npm start` zůstává dostupné jen na tomto počítači. GitHub Pages používají nadále PeerJS a WebRTC.
 

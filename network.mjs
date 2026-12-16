@@ -2,6 +2,8 @@ import {Host, Guest, VERSION, GRACE} from './room.mjs';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const code = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => alphabet[x % 32]).join('');
+// The relay grants a room name to just one host, even on simultaneous clicks.
+export const SHARED_LAN = 'RYCHLE';
 const CONNECT_TIMEOUT = 120000;
 const HELLO_TIMEOUT = 15000;
 const rtcError = 'WebRTC se nepřipojilo. Ve stejné síti zkuste připojení přes LAN.';
@@ -37,10 +39,11 @@ export async function connect(options) {
   return openRoom(options, window);
 }
 
-export function openRoom({roomCode, onClose, onEvents}, browser, Relay) {
+export function openRoom({roomCode, shared, onClose, onEvents}, browser, Relay) {
   const now = () => browser.performance.now();
   const hosting = !roomCode;
-  const name = roomCode || code(6);
+  let name = roomCode || (Relay && shared ? SHARED_LAN : code(6));
+  while (Relay && !shared && hosting && name === SHARED_LAN) name = code(6);
   const target = 'dynabattle-' + name;
   const peer = Relay ? new Relay(hosting ? target : undefined)
     : new browser.Peer(hosting ? target : undefined, browser.DYNA_PEER_OPTIONS || {});
@@ -56,14 +59,14 @@ export function openRoom({roomCode, onClose, onEvents}, browser, Relay) {
     ? new Host((id, message) => links.get(id)?.send(message))
     : new Guest(message => link?.send(message));
 
-  function close(reason = '') {
+  function close(reason = '', type) {
     if (closed) return;
     closed = true;
     clearInterval(timer);
     browser.removeEventListener('pagehide', leave);
     pending.clear();
     peer.destroy();
-    onClose(reason);
+    onClose(reason, type);
   }
 
   function leave() {
@@ -242,11 +245,13 @@ export function openRoom({roomCode, onClose, onEvents}, browser, Relay) {
   peer.on('error', error => {
     if (closed) return;
     if (error.type === 'peer-unavailable' && !hosting) {
-      if (!session.id) return close('Místnost nebyla nalezena. Zkontrolujte kód.');
+      if (!session.id) return close(Relay
+        ? 'Na tomto serveru místnost není. Oba otevřete ' + browser.location.host + ' a zvolte Hrát spolu bez kódu.'
+        : 'Místnost nebyla nalezena. Zkontrolujte kód.');
       if (link) lostLink(link);
       return;
     }
-    if (error.type === 'unavailable-id') return close('Kód je obsazený. Založte místnost znovu.');
+    if (error.type === 'unavailable-id') return close('Kód je obsazený. Založte místnost znovu.', error.type);
     if (error.type === 'host-closed') return close('Hostitel ukončil místnost.');
     if (error.type === 'full') return close('Místnost je plná.');
     // PeerJS can report a single rejected ICE candidate while others still work.

@@ -1,5 +1,5 @@
 import {createBattle} from './engine.mjs';
-import {connect, isLanAddress} from './network.mjs';
+import {connect, isLanAddress, SHARED_LAN} from './network.mjs';
 import {VERSION, TICK} from './room.mjs';
 
 const $ = id => document.getElementById(id);
@@ -24,6 +24,9 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
     $('mode').textContent = 'Battle · LAN';
     $('online-link').textContent = 'LAN pro 2–4';
     $('subtitle').textContent = 'Hra po domácí síti';
+    $('quick-lan').hidden = false;
+    $('create-room').classList.remove('primary');
+    $('create-room').textContent = 'Založit místnost s kódem';
   }
   canvas.setAttribute('aria-label', 'Online aréna pro dva až čtyři hráče');
   document.querySelectorAll('.player, #demo').forEach(el => { el.hidden = true; });
@@ -31,8 +34,9 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
   $('online-keys').hidden = false;
   controls.querySelector('.meta').lastChild.textContent = ' odejít';
   $('pause-hint').innerHTML = '<kbd>P</kbd> společná pauza <i>·</i> ';
-  document.querySelector('footer span').textContent =
-    'Hostitel sdílí kód s přáteli. Až budou všichni připravení, spustí zápas. Pro dva hráče má aréna vždy 15 × 13 polí.';
+  document.querySelector('footer span').textContent = relay
+    ? 'Na všech počítačích otevřete ' + location.host + '. První hráč je hostitel. Až budou všichni připravení, spustí zápas.'
+    : 'Hostitel sdílí kód s přáteli. Až budou všichni připravení, spustí zápas. Pro dva hráče má aréna vždy 15 × 13 polí.';
   let connection, panel, lastPhase, lastState, lastTick, resultStart, lastResultTick, loop;
   let muted = false;
 
@@ -111,7 +115,9 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
     $('round').textContent = lobby ? players.length + ' / 4 hráčů' : 'Kolo ' + round;
     $('room').hidden = false;
     lan.hidden = true;
-    $('code').textContent = connection.name;
+    const shared = relay && connection.name === SHARED_LAN;
+    $('code-label').textContent = shared ? 'Společná hra bez kódu' : 'Kód místnosti';
+    $('code').textContent = shared ? '' : connection.name;
     roster(s);
     ready.hidden = !lobby;
     ready.textContent = mine?.ready ? 'Zrušit připravenost' : 'Jsem připraven';
@@ -181,13 +187,21 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
     }
   }
 
-  async function enter(roomCode, lanAddress) {
+  async function enter(roomCode, lanAddress, shared = false) {
     activateAudio();
     lan.hidden = relay || !roomCode;
     $('entry').hidden = true;
     $('status').textContent = 'Připojuji…';
     try {
-      connection = await connect({roomCode, onClose: reset, onEvents(state) {
+      connection = await connect({roomCode, shared, onClose(reason, type) {
+        if (shared && !roomCode && type === 'unavailable-id') {
+          clearInterval(loop);
+          connection = undefined;
+          $('leave').hidden = true;
+          return enter(SHARED_LAN, '', true);
+        }
+        reset(reason);
+      }, onEvents(state) {
         if (!muted) effect(state.events);
         connection.session.pump(performance.now(), mask());
       }});
@@ -204,6 +218,7 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
   }
 
   $('create-room').onclick = () => enter();
+  if (relay) $('quick-play').onclick = () => enter(undefined, '', true);
   function readAddress() {
     const value = address.value.trim();
     address.setCustomValidity(isLanAddress(value) ? '' : 'Zadej soukromou IPv4 adresu, například 192.168.1.10.');

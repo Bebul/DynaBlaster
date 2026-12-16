@@ -56,6 +56,7 @@ kbd { display:inline-block; padding:1px 5px 2px; min-width:19px; text-align:cent
 .settings select { justify-self:end; }
 select { padding:4px 8px; }
 #join, #room, #online-keys { margin:12px 0; font-size:14px; color:var(--muted); line-height:1.9; }
+#quick-lan:not([hidden]) + #create-room { width:100%; margin-top:16px; padding:8px; }
 #room-code, #code { font:700 19px monospace; letter-spacing:.12em; color:var(--gold); }
 #room-code { width:10ch; text-transform:uppercase; background:#141714; border:1px solid #60604e; padding:6px; }
 #lan { margin:12px 0; color:var(--muted); font-size:14px; line-height:1.4; }

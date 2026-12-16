@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {openRoom} from '../network.mjs';
+import {openRoom, isLanAddress, lanCandidates} from '../network.mjs';
 import {VERSION} from '../room.mjs';
 
 class Channel extends EventEmitter {
@@ -25,6 +25,22 @@ class Channel extends EventEmitter {
   }
 }
 
+const mdns = 'candidate:123 1 udp 2122260223 example.local 50123 typ host generation 0 ufrag abc';
+
+test('LAN accepts only private IPv4 addresses and preserves the advertised UDP port', () => {
+  for (const address of ['10.0.0.1', '172.16.0.1', '172.31.1.1', '192.168.10.2']) {
+    assert.ok(isLanAddress(address));
+  }
+  for (const address of ['127.0.0.1', '172.32.0.1', '192.169.0.1', '10.0.0.256', '10.1.001.1',
+    '10.0.0', '8.8.8.8', 'example.com', '192.168.1.1 5555', '']) {
+    assert.equal(isLanAddress(address), false);
+  }
+  const sdp = [mdns, mdns.replace('udp', 'tcp'), mdns.replace('host', 'relay'),
+    mdns.replace('example.local', '192.0.2.1')].map(line => 'a=' + line).join('\r\n');
+  assert.deepEqual(lanCandidates(sdp, '10.0.0.2'), [mdns.replace('example.local', '10.0.0.2')]);
+  assert.deepEqual(lanCandidates(sdp, '8.8.8.8'), []);
+});
+
 function setup(t, hosting = false) {
   t.mock.timers.enable({apis: ['setInterval', 'Date']});
   const peer = new EventEmitter();
@@ -44,6 +60,30 @@ function setup(t, hosting = false) {
   }
   return {peer, room, open, tick: ms => t.mock.timers.tick(ms)};
 }
+
+test('manual LAN route is opt-in, applies locally once per candidate and follows a retry', t => {
+  const {peer, open, room, tick} = setup(t);
+  const added = [];
+  const description = {sdp: 'a=' + mdns};
+  open();
+  const channel = peer.channel;
+  channel.peerConnection.remoteDescription = description;
+  channel.peerConnection.addIceCandidate = async ice => added.push(ice);
+  tick(8000);
+  assert.deepEqual(added, []);
+  room.setLanAddress('192.168.1.10');
+  tick(2000);
+  assert.deepEqual(added, [{candidate: mdns.replace('example.local', '192.168.1.10'), sdpMLineIndex: 0}]);
+  assert.deepEqual(channel.sent, []);
+  channel.emit('error', {type: 'negotiation-failed'});
+  tick(1200);
+  peer.channel.peerConnection.addIceCandidate = async ice => added.push(ice);
+  tick(400);
+  assert.equal(added.length, 1);
+  peer.channel.peerConnection.remoteDescription = description;
+  tick(800);
+  assert.equal(added.length, 2);
+});
 
 test('host waits for WebRTC before starting the hello timeout', t => {
   const {peer, room, open, tick} = setup(t, true);

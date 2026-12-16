@@ -5,7 +5,28 @@ const code = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => alp
 const CONNECT_TIMEOUT = 120000;
 const HELLO_TIMEOUT = 15000;
 const serverError = 'Nelze se připojit k serveru PeerJS. Zkontrolujte připojení k internetu.';
-const rtcError = 'Hostitel odpověděl, ale WebRTC se nepřipojilo. Zkuste jinou síť nebo připojení bez VPN.';
+const rtcError = 'WebRTC se nepřipojilo. Ve stejné síti zkuste připojení přes LAN.';
+
+export function isLanAddress(value) {
+  const parts = value.split('.');
+  if (parts.length !== 4 || !parts.every(p => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) <= 255)) return false;
+  const [a, b] = parts.map(Number);
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+// PeerJS uses a single data m-line. Keep the port and ICE credentials of the
+// room's answer. Add a local route alongside the browser's normal candidates.
+export function lanCandidates(sdp, address) {
+  if (!isLanAddress(address)) return [];
+  const candidates = [];
+  for (const line of sdp.split(/\r?\n/)) {
+    if (!/^a=candidate:\S+ 1 udp \d+ [\w.-]+\.local \d+ typ host\b/i.test(line)) continue;
+    const fields = line.slice(2).split(' ');
+    fields[4] = address;
+    candidates.push(fields.join(' '));
+  }
+  return candidates;
+}
 
 // Keep PeerJS and its signalling entirely outside local Battle and campaign.
 export async function connect(options) {
@@ -23,6 +44,8 @@ export function openRoom({roomCode, onClose, onEvents}, browser) {
   const token = code(26);
   let link, opened = false, closed = false, recovering = 0, lastAttempt = 0, lastPing = 0;
   let deadline = now() + CONNECT_TIMEOUT, attempts = 0, answered = false;
+  let lanAddress = '', lanFailed = false;
+  const tried = new Set();
   const session = hosting
     ? new Host((id, message) => links.get(id)?.send(message))
     : new Guest(message => link?.send(message));
@@ -119,6 +142,7 @@ export function openRoom({roomCode, onClose, onEvents}, browser) {
 
   function joinError() {
     if (link?.open) return 'WebRTC je připojeno, ale hostitel nepotvrdil vstup do hry.';
+    if (lanAddress && tried.size) return 'Spojení přes LAN selhalo. Ověřte IPv4 hostitele a propojení zařízení v síti.';
     if (answered || link?.peerConnection?.remoteDescription) return rtcError;
     return 'Hostitel neodpověděl. Ověřte, že má místnost stále otevřenou.';
   }
@@ -126,8 +150,35 @@ export function openRoom({roomCode, onClose, onEvents}, browser) {
   function progress() {
     if (!opened) return 'Připojuji se k serveru PeerJS…';
     if (link?.open) return 'Čekám na potvrzení vstupu do hry…';
-    if (link?.peerConnection?.remoteDescription) return 'Hostitel odpověděl. Navazuji spojení WebRTC…';
+    if (link?.peerConnection?.remoteDescription) {
+      if (lanFailed) return 'Prohlížeč odmítl adresu LAN. Zkouším běžné spojení…';
+      if (tried.size) return 'Zkouším přímé spojení přes LAN…';
+      if (now() - lastAttempt > 6000) return lanAddress
+        ? 'Hostitel zatím nenabídl místní adresu .local. Čekám na WebRTC…'
+        : 'Čekám na WebRTC. Ve stejné síti zkuste níže zadat IPv4 hostitele.';
+      return 'Hostitel odpověděl. Navazuji spojení WebRTC…';
+    }
     return attempts > 1 ? 'Zkouším se znovu spojit s hostitelem…' : 'Čekám na odpověď hostitele…';
+  }
+
+  function tryLan() {
+    const pc = link?.peerConnection;
+    if (!lanAddress || !pc?.remoteDescription || link.open || pc.signalingState === 'closed') return;
+    for (const candidate of lanCandidates(pc.remoteDescription.sdp, lanAddress)) {
+      if (tried.has(candidate)) continue;
+      tried.add(candidate);
+      pc.addIceCandidate({candidate, sdpMLineIndex: 0}).catch(() => {
+        if (link?.peerConnection === pc && tried.has(candidate)) lanFailed = true;
+      });
+    }
+  }
+
+  function setLanAddress(address) {
+    if (hosting || !isLanAddress(address)) return;
+    lanAddress = address;
+    lanFailed = false;
+    tried.clear();
+    tryLan();
   }
 
   function lostLink(c) {
@@ -150,6 +201,8 @@ export function openRoom({roomCode, onClose, onEvents}, browser) {
     const c = peer.connect(target, {reliable: true});
     if (!c) return;
     attempts++;
+    tried.clear();
+    lanFailed = false;
     link = c;
     c.on('error', () => lostLink(c));
     c.on('close', () => lostLink(c));
@@ -216,6 +269,7 @@ export function openRoom({roomCode, onClose, onEvents}, browser) {
       if (time - lastPing > 1500) lastPing = time;
     } else {
       if (opened && !session.id && time >= deadline) return close(joinError());
+      if (lanAddress && !link?.open) tryLan();
       if (recovering && time - recovering > GRACE) return close('Spojení s hostitelem se nepodařilo obnovit.');
       // PeerJS close() before "open" does not emit "close".
       if (link && session.id && time - (link.lastSeen ?? lastAttempt) > 4500) lostLink(link);
@@ -223,5 +277,5 @@ export function openRoom({roomCode, onClose, onEvents}, browser) {
     }
   }, 400);
   browser.addEventListener('pagehide', leave);
-  return {session, hosting, name, leave, progress, get connected() { return opened; }};
+  return {session, hosting, name, leave, progress, setLanAddress, get connected() { return opened; }};
 }

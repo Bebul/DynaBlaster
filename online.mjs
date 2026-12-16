@@ -1,5 +1,5 @@
 import {createBattle} from './engine.mjs';
-import {connect} from './network.mjs';
+import {connect, isLanAddress} from './network.mjs';
 import {VERSION, TICK} from './room.mjs';
 
 const $ = id => document.getElementById(id);
@@ -10,6 +10,7 @@ const options = () => ({
 
 export function setupOnline({renderer, effect, activateAudio, silence, newSeed, keys}) {
   const canvas = $('game'), play = $('play'), ready = $('ready'), sound = $('sound');
+  const lan = $('lan'), address = $('lan-ip');
   const settings = document.querySelector('.settings');
   const controls = $('controls');
   controls.before(settings);
@@ -34,6 +35,12 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
     keys.clear();
     silence();
     $('entry').hidden = false;
+    lan.hidden = false;
+    $('lan-apply').hidden = true;
+    if (!reason) {
+      lan.open = false;
+      address.value = '';
+    }
     document.querySelector('footer').hidden = false;
     $('room').hidden = $('leave').hidden = settings.hidden = play.hidden = sound.hidden = true;
     $('variant').disabled = $('target').disabled = $('arena').disabled = true;
@@ -96,6 +103,7 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
     })[phase];
     $('round').textContent = lobby ? players.length + ' / 4 hráčů' : 'Kolo ' + round;
     $('room').hidden = false;
+    lan.hidden = true;
     $('code').textContent = connection.name;
     roster(s);
     ready.hidden = !lobby;
@@ -166,8 +174,9 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
     }
   }
 
-  async function enter(roomCode) {
+  async function enter(roomCode, lanAddress) {
     activateAudio();
+    lan.hidden = !roomCode;
     $('entry').hidden = true;
     $('status').textContent = 'Připojuji…';
     try {
@@ -175,6 +184,8 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
         if (!muted) effect(state.events);
         connection.session.pump(performance.now(), mask());
       }});
+      if (lanAddress) connection.setLanAddress(lanAddress);
+      $('lan-apply').hidden = connection.hosting;
       $('leave').hidden = sound.hidden = sound.disabled = false;
       $('leave').textContent = connection.hosting ? 'Ukončit místnost' : 'Odejít';
       loop = setInterval(update, 10);
@@ -185,11 +196,26 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
   }
 
   $('create-room').onclick = () => enter();
+  function readAddress() {
+    const value = address.value.trim();
+    address.setCustomValidity(isLanAddress(value) ? '' : 'Zadej soukromou IPv4 adresu, například 192.168.1.10.');
+    return address.reportValidity() ? value : null;
+  }
+  address.oninput = () => address.setCustomValidity('');
+  $('lan-form').onsubmit = event => {
+    event.preventDefault();
+    if (!connection) return $('join').requestSubmit();
+    const value = readAddress();
+    if (value) connection.setLanAddress(value);
+  };
   $('join').onsubmit = event => {
     event.preventDefault();
     const code = $('room-code').value.trim().toUpperCase();
     if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) $('status').textContent = 'Zadej platný šestimístný kód.';
-    else enter(code);
+    else {
+      const value = lan.open && address.value.trim() ? readAddress() : '';
+      if (value !== null) enter(code, value);
+    }
   };
   $('leave').onclick = () => connection.leave();
   ready.onclick = () => send('ready', ready.getAttribute('aria-pressed') !== 'true');

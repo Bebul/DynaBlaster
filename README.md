@@ -46,6 +46,8 @@ Hostitel shromažďuje vstupy a rozesílá stejné kroky všem hráčům přes W
 
 Při prvním připojení má hra až dvě minuty na spojení se serverem PeerJS a poté až dvě minuty na navázání WebRTC s hostitelem. Stav nad tlačítky ukazuje, na co hra čeká. Pokud hostitel odpověděl a WebRTC selže, zkuste připojení bez VPN a ověřte, že Wi-Fi dovoluje přímé spojení mezi zařízeními.
 
+Pokud se na stejné LAN nedaří přeložit jméno hostitele končící na `.local`, může připojující se hráč rozbalit **Připojení přes LAN** a zadat soukromou IPv4 adresu hostitele. Hostitel ji ve Windows najde příkazem `ipconfig` u aktivního adaptéru Ethernet nebo Wi-Fi. Adresu lze doplnit před připojením nebo během čekání tlačítkem **Zkusit LAN**. Hra ji použije v místním prohlížeči jako další možnost pro WebRTC. Kód místnosti a přístup k serveru PeerJS jsou stále potřeba.
+
 Při výpadku nechte kartu otevřenou. Hra počká až 15 sekund na návrat spojení. Po vypršení lhůty se nedokončené kolo nepočítá a zbývající dva či tři hráči mohou pokračovat se získanými body. Obnovením stránky se identita ztratí. Při ztrátě hostitele se místnost nepřenáší na jiného hráče.
 
 ### Připojení a vlastní PeerServer

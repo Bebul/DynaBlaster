@@ -36,6 +36,17 @@
               </div>
             </form>
           </div>
+          <details id="lan" hidden>
+            <summary>Připojení přes LAN</summary>
+            <p>Na stejné síti můžeš kromě kódu zadat i IPv4 hostitele. Ve Windows ji hostitel zjistí příkazem <code>ipconfig</code>.</p>
+            <form id="lan-form">
+              <label for="lan-ip">IPv4 hostitele</label>
+              <div class="buttons">
+                <input id="lan-ip" autocomplete="off" spellcheck="false" maxlength="15" placeholder="192.168.1.10">
+                <button id="lan-apply" hidden>Zkusit LAN</button>
+              </div>
+            </form>
+          </details>
           <div id="room" hidden>
             <p class="meta">Kód místnosti <strong id="code"></strong></p>
             <div id="roster"></div>

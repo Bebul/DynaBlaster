@@ -58,6 +58,11 @@ select { padding:4px 8px; }
 #join, #room, #online-keys { margin:12px 0; font-size:14px; color:var(--muted); line-height:1.9; }
 #room-code, #code { font:700 19px monospace; letter-spacing:.12em; color:var(--gold); }
 #room-code { width:10ch; text-transform:uppercase; background:#141714; border:1px solid #60604e; padding:6px; }
+#lan { margin:12px 0; color:var(--muted); font-size:14px; line-height:1.4; }
+#lan summary { cursor:pointer; color:var(--gold); }
+#lan p { font-size:13px; margin:6px 0; }
+#lan-ip { width:17ch; min-width:0; font:15px monospace; background:#141714; color:inherit; border:1px solid #60604e; padding:6px; }
+#lan-form .buttons { margin-top:4px; flex-wrap:wrap; }
 #ready { width:100%; padding:8px; }
 #ready[aria-pressed="false"] { background:var(--gold); color:#201d12; }
 #roster { margin:8px 0; }

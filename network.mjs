@@ -4,7 +4,6 @@ const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const code = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => alphabet[x % 32]).join('');
 const CONNECT_TIMEOUT = 120000;
 const HELLO_TIMEOUT = 15000;
-const serverError = 'Nelze se připojit k serveru PeerJS. Zkontrolujte připojení k internetu.';
 const rtcError = 'WebRTC se nepřipojilo. Ve stejné síti zkuste připojení přes LAN.';
 
 export function isLanAddress(value) {
@@ -30,16 +29,23 @@ export function lanCandidates(sdp, address) {
 
 // Keep PeerJS and its signalling entirely outside local Battle and campaign.
 export async function connect(options) {
+  if (document.body.hasAttribute('data-relay')) {
+    const {LanPeer} = await import('./lan-client.mjs');
+    return openRoom(options, window, LanPeer);
+  }
   await import('./node_modules/peerjs/dist/peerjs.min.js');
   return openRoom(options, window);
 }
 
-export function openRoom({roomCode, onClose, onEvents}, browser) {
+export function openRoom({roomCode, onClose, onEvents}, browser, Relay) {
   const now = () => browser.performance.now();
   const hosting = !roomCode;
   const name = roomCode || code(6);
   const target = 'dynabattle-' + name;
-  const peer = new browser.Peer(hosting ? target : undefined, browser.DYNA_PEER_OPTIONS || {});
+  const peer = Relay ? new Relay(hosting ? target : undefined)
+    : new browser.Peer(hosting ? target : undefined, browser.DYNA_PEER_OPTIONS || {});
+  const serverError = Relay ? 'Místní server není dostupný. Ověřte, že běží, a obnovte stránku.'
+    : 'Nelze se připojit k serveru PeerJS. Zkontrolujte připojení k internetu.';
   const links = new Map(), identities = new Map(), pending = new Map();
   const token = code(26);
   let link, opened = false, closed = false, recovering = 0, lastAttempt = 0, lastPing = 0;
@@ -141,6 +147,7 @@ export function openRoom({roomCode, onClose, onEvents}, browser) {
   }
 
   function joinError() {
+    if (Relay) return serverError;
     if (link?.open) return 'WebRTC je připojeno, ale hostitel nepotvrdil vstup do hry.';
     if (lanAddress && tried.size) return 'Spojení přes LAN selhalo. Ověřte IPv4 hostitele a propojení zařízení v síti.';
     if (answered || link?.peerConnection?.remoteDescription) return rtcError;
@@ -148,6 +155,7 @@ export function openRoom({roomCode, onClose, onEvents}, browser) {
   }
 
   function progress() {
+    if (Relay) return 'Připojuji se k místnímu serveru…';
     if (!opened) return 'Připojuji se k serveru PeerJS…';
     if (link?.open) return 'Čekám na potvrzení vstupu do hry…';
     if (link?.peerConnection?.remoteDescription) {
@@ -239,6 +247,8 @@ export function openRoom({roomCode, onClose, onEvents}, browser) {
       return;
     }
     if (error.type === 'unavailable-id') return close('Kód je obsazený. Založte místnost znovu.');
+    if (error.type === 'host-closed') return close('Hostitel ukončil místnost.');
+    if (error.type === 'full') return close('Místnost je plná.');
     // PeerJS can report a single rejected ICE candidate while others still work.
     // The data connection emits its own error if negotiation actually fails.
     if (error.type === 'webrtc') return;
@@ -254,7 +264,7 @@ export function openRoom({roomCode, onClose, onEvents}, browser) {
     if (peer.disconnected && !peer.destroyed && peer.id) peer.reconnect();
     if (hosting) {
       for (const [c, expires] of pending) {
-        if (time >= expires || !c.peerConnection) {
+        if (time >= expires || (!Relay && !c.peerConnection)) {
           pending.delete(c);
           c.close();
         }

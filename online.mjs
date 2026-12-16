@@ -11,6 +11,7 @@ const options = () => ({
 export function setupOnline({renderer, effect, activateAudio, silence, newSeed, keys}) {
   const canvas = $('game'), play = $('play'), ready = $('ready'), sound = $('sound');
   const lan = $('lan'), address = $('lan-ip');
+  const relay = document.body.hasAttribute('data-relay');
   const settings = document.querySelector('.settings');
   const controls = $('controls');
   controls.before(settings);
@@ -18,6 +19,12 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
   document.title = 'Dyna Blaster · Online';
   $('subtitle').textContent = 'Každý hráč na vlastním počítači';
   $('mode').textContent = 'Battle · Online';
+  if (relay) {
+    document.title = 'Dyna Blaster · LAN';
+    $('mode').textContent = 'Battle · LAN';
+    $('online-link').textContent = 'LAN pro 2–4';
+    $('subtitle').textContent = 'Hra po domácí síti';
+  }
   canvas.setAttribute('aria-label', 'Online aréna pro dva až čtyři hráče');
   document.querySelectorAll('.player, #demo').forEach(el => { el.hidden = true; });
   document.querySelector('label[for="arena"]').hidden = $('arena').hidden = false;
@@ -35,7 +42,7 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
     keys.clear();
     silence();
     $('entry').hidden = false;
-    lan.hidden = false;
+    lan.hidden = relay;
     $('lan-apply').hidden = true;
     if (!reason) {
       lan.open = false;
@@ -45,7 +52,7 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
     $('room').hidden = $('leave').hidden = settings.hidden = play.hidden = sound.hidden = true;
     $('variant').disabled = $('target').disabled = $('arena').disabled = true;
     $('round').textContent = '2–4 hráči';
-    $('status').textContent = reason || 'Online zápas';
+    $('status').textContent = reason || (relay ? 'Zápas po LAN' : 'Online zápas');
     $('target').value = '3';
     $('variant').value = '0';
     $('arena').value = 'standard';
@@ -176,7 +183,7 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
 
   async function enter(roomCode, lanAddress) {
     activateAudio();
-    lan.hidden = !roomCode;
+    lan.hidden = relay || !roomCode;
     $('entry').hidden = true;
     $('status').textContent = 'Připojuji…';
     try {
@@ -191,7 +198,8 @@ export function setupOnline({renderer, effect, activateAudio, silence, newSeed, 
       loop = setInterval(update, 10);
     } catch (error) {
       console.error(error);
-      reset('Online režim nelze načíst. Spusťte npm ci a ověřte podporu WebRTC.');
+      reset(relay ? 'Nelze načíst místní hru. Obnovte stránku.' :
+        'Online režim nelze načíst. Spusťte npm ci a ověřte podporu WebRTC.');
     }
   }
 

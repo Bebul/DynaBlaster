@@ -10,6 +10,14 @@ V kořeni projektu spusťte pro online hru jednou `npm ci`, pak `npm start` a ot
 
 Tlačítko **Celá obrazovka** zvětší herní plochu v každém režimu. Zpět do okna se vrátíte stejným tlačítkem nebo klávesou **Esc**.
 
+### Domácí síť bez WebRTC
+
+1. Na jednom počítači po instalaci balíčků příkazem `npm ci` spusťte `npm run lan`. Pokud má počítač více síťových adaptérů, můžete určit vlastní adresu, například `npm run lan -- 192.168.1.10`.
+2. Na všech počítačích otevřete stejnou adresu vypsanou v terminálu. V záhlaví arény uvidíte **Battle · LAN**.
+3. Jeden hráč založí místnost a ostatní zadají její kód. Až budou všichni připravení, hostitel spustí zápas.
+
+Tento režim přenáší hru přes místní server pomocí WebSocketu. Funguje i bez internetu. Všichni hráči musí mít přístup na daný počítač a port ve stejné podsíti. Server nabízí soubory hry a přenáší herní data po nešifrovaném HTTP a WebSocketu, takže ho používejte jen na důvěryhodné síti. Ukončíte ho pomocí Ctrl+C nebo se po hodině bez připojených hráčů vypne sám. Běžné `npm start` zůstává dostupné jen na tomto počítači. GitHub Pages používají nadále PeerJS a WebRTC.
+
 ## Kampaň pro jednoho
 
 Zvolte **Kampaň pro jednoho** a **Začít kampaň**. Šipkami se pohybujete, klávesou **Insert** nebo numerickou **0** pokládáte bombu. Jakmile najdete rozbušku, **End** nebo numerická **1** odpálí nejstarší položenou bombu. **P** pozastaví běžnou etapu a **Esc** vrátí hru do nabídky. [Otevřít první svět](http://127.0.0.1:8080/?mode=solo)
